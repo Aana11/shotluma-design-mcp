@@ -6,7 +6,7 @@
  * screen corner radius is capped, and `fill` stretching is impossible).
  * It does not rely on prompt wording.
  */
-import { deviceGeometryFor, type AssetLookup, type FlatLayer } from './geometry.js'
+import { DEFAULT_CORNER_RATIO, deviceGeometryFor, type AssetLookup, type FlatLayer } from './geometry.js'
 import type { Asset, GrantableEffect, Layer } from './schema.js'
 
 export type PolicyViolation = {
@@ -18,8 +18,7 @@ export type PolicyViolation = {
   grant?: GrantableEffect
 }
 
-/** Default corner rounding allowed on a protected screen without the cornerRadius grant: 3% of its shorter side. */
-export const DEFAULT_CORNER_RATIO = 0.03
+export { DEFAULT_CORNER_RATIO }
 
 export const hasGrant = (asset: Asset, effect: GrantableEffect) => Boolean(asset.protection.grants[effect])
 
@@ -51,9 +50,7 @@ export function cornerRadiusCap(asset: Asset | undefined, contentSize: { width: 
 export function effectiveScreenRadius(flat: FlatLayer, lookup: AssetLookup): number {
   const layer = flat.layer
   if (layer.type !== 'device') return 0
-  const geometry = deviceGeometryFor(layer, lookup)
-  const asset = layer.assetId ? lookup(layer.assetId) : undefined
-  return Math.max(0, Math.min(geometry.screenRadius, cornerRadiusCap(asset, geometry.screen)))
+  return deviceGeometryFor(layer, lookup).contentRadius
 }
 
 /**

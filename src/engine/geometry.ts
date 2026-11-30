@@ -18,10 +18,14 @@ export type DeviceGeometry = {
   /** Body (the part with the bezel) relative to the layer origin. */
   body: Rect
   bodyRadius: number
-  /** Screen rectangle relative to the layer origin. Its aspect equals the screenshot aspect. */
+  /** Rounded display area (filled with screenColor) relative to the layer origin. */
+  display: Rect
+  displayRadius: number
+  /** Screenshot rectangle relative to the layer origin. Its aspect equals the screenshot aspect. */
   screen: Rect
-  /** Screen radius requested by the frame (before the protection cap). */
-  screenRadius: number
+  /** Corner radius applied to the screenshot pixels themselves (0 in inset mode: nothing is cut). */
+  contentRadius: number
+  cornerMode: 'inset' | 'clip'
   /** Laptop base, relative to the layer origin. */
   base?: Rect
   /** Browser/window toolbar, relative to the layer origin. */
@@ -32,16 +36,17 @@ type FrameSpec = {
   bezel: number
   top?: number
   bottom?: number
+  /** Outer body corner radius as a fraction of the body width (display radius = body radius − bezel). */
   radius: number
   toolbar?: number
 }
 
 const FRAME_SPECS: Record<DeviceLayer['frame'], FrameSpec> = {
   none: { bezel: 0, radius: 0 },
-  thin: { bezel: 0.012, radius: 0.05 },
-  phone: { bezel: 0.034, radius: 0.13 },
-  tablet: { bezel: 0.036, radius: 0.05 },
-  laptop: { bezel: 0.022, top: 0.032, bottom: 0.04, radius: 0.022 },
+  thin: { bezel: 0.01, radius: 0.055 },
+  phone: { bezel: 0.02, radius: 0.115 },
+  tablet: { bezel: 0.03, radius: 0.058 },
+  laptop: { bezel: 0.022, top: 0.032, bottom: 0.04, radius: 0.03 },
   browser: { bezel: 0, radius: 0.012, toolbar: 0.05 },
   window: { bezel: 0, radius: 0.01, toolbar: 0.034 },
 }
@@ -49,33 +54,77 @@ const FRAME_SPECS: Record<DeviceLayer['frame'], FrameSpec> = {
 const LAPTOP_BASE_WIDTH_RATIO = 1.16
 const LAPTOP_BASE_HEIGHT_RATIO = 0.034
 
+/** Inset that keeps a rectangle's corner inside a quarter circle of radius r: r·(1 − 1/√2). */
+export const CORNER_INSET = 1 - Math.SQRT1_2
+
+/** Default rounding allowed on a protected screenshot in clip mode without the cornerRadius grant. */
+export const DEFAULT_CORNER_RATIO = 0.03
+
+export type CornerPolicy = {
+  /** Overrides frameOptions.screenCorners. */
+  mode?: 'inset' | 'clip'
+  /** Max clip radius as a fraction of the screenshot's shorter side (Infinity = unlimited). */
+  clipCapRatio?: number
+}
+
+/**
+ * Program-drawn frame geometry with concentric corners (body radius = display
+ * radius + bezel). Inset mode (default) draws a realistically rounded display
+ * and places the screenshot just inside it, so the screenshot's square corners
+ * fall within the rounded display and no pixel is cut. Clip mode rounds the
+ * screenshot itself, capped by the protection policy.
+ */
 export function deviceGeometry(
   frame: DeviceLayer['frame'],
   width: number,
   screenAspect: number,
   options: Partial<DeviceLayer['frameOptions']> = {},
+  policy: CornerPolicy = {},
 ): DeviceGeometry {
   const spec = FRAME_SPECS[frame]
   const aspect = screenAspect > 0 ? screenAspect : 9 / 19.5
+  const toolbarFrame = frame === 'browser' || frame === 'window'
   const bodyWidth = frame === 'laptop' ? width / LAPTOP_BASE_WIDTH_RATIO : width
   const bezelRatio = options.bezel ?? spec.bezel
   const side = bezelRatio * bodyWidth
   const top = (frame === 'laptop' ? (options.bezel ?? spec.top ?? spec.bezel) : bezelRatio) * bodyWidth
   const bottom = (frame === 'laptop' ? (options.bezel ?? spec.bottom ?? spec.bezel) : bezelRatio) * bodyWidth
   const toolbar = (spec.toolbar ?? 0) * bodyWidth
-  const screenWidth = bodyWidth - 2 * side
-  const screenHeight = screenWidth / aspect
-  const bodyHeight = screenHeight + top + bottom + toolbar
+  const displayWidth = bodyWidth - 2 * side
+  const outerRadius = (options.cornerRadius ?? spec.radius) * bodyWidth
+  const requested = Math.max(0, Math.min(options.screenRadius ?? (toolbarFrame ? 0 : outerRadius - side), displayWidth / 2))
+  const mode = policy.mode ?? (options.screenCorners === 'clip' ? 'clip' : 'inset')
+
+  let inset = 0
+  let displayRadius = requested
+  let contentRadius = 0
+  let contentWidth = displayWidth
+  if (mode === 'inset') {
+    inset = requested * CORNER_INSET
+    contentWidth = displayWidth - 2 * inset
+  } else {
+    const cap = (policy.clipCapRatio ?? Number.POSITIVE_INFINITY) * Math.min(displayWidth, displayWidth / aspect)
+    displayRadius = Math.min(requested, cap)
+    contentRadius = displayRadius
+  }
+  const contentHeight = contentWidth / aspect
+  const displayHeight = contentHeight + 2 * inset
+  const bodyHeight = displayHeight + top + bottom + toolbar
   const bodyX = (width - bodyWidth) / 2
-  const bodyRadius = (options.cornerRadius ?? spec.radius) * bodyWidth
-  const defaultScreenRadius = frame === 'none' ? 0 : Math.max(0, bodyRadius - side)
+  const bodyRadius = options.cornerRadius !== undefined || toolbarFrame
+    ? outerRadius
+    : side > 0 ? displayRadius + side : displayRadius
+  const display = { x: bodyX + side, y: top + toolbar, width: displayWidth, height: displayHeight }
   const geometry: DeviceGeometry = {
     width,
     height: bodyHeight,
     body: { x: bodyX, y: 0, width: bodyWidth, height: bodyHeight },
     bodyRadius,
-    screen: { x: bodyX + side, y: top + toolbar, width: screenWidth, height: screenHeight },
-    screenRadius: options.screenRadius ?? (frame === 'browser' || frame === 'window' ? 0 : defaultScreenRadius),
+    display,
+    displayRadius,
+    screen: { x: display.x + inset, y: display.y + inset, width: contentWidth, height: contentHeight },
+    contentRadius,
+    cornerMode: mode,
   }
   if (toolbar > 0) geometry.toolbar = { x: bodyX, y: 0, width: bodyWidth, height: toolbar }
   if (frame === 'laptop') {
@@ -92,8 +141,9 @@ export function deviceWidthForHeight(
   height: number,
   screenAspect: number,
   options: Partial<DeviceLayer['frameOptions']> = {},
+  policy: CornerPolicy = {},
 ): number {
-  const unit = deviceGeometry(frame, 1000, screenAspect, options).height / 1000
+  const unit = deviceGeometry(frame, 1000, screenAspect, options, policy).height / 1000
   return height / unit
 }
 
@@ -270,8 +320,15 @@ export function screenAspectFor(layer: DeviceLayer, lookup: AssetLookup): number
   return layer.screenAspect ?? 9 / 19.5
 }
 
+/** Corner policy for a device: clip radius is capped on protected screenshots without the cornerRadius grant. */
+export function cornerPolicyFor(layer: DeviceLayer, lookup: AssetLookup): CornerPolicy {
+  const asset = layer.assetId ? lookup(layer.assetId) : undefined
+  const capped = Boolean(asset?.protection.enabled) && !asset?.protection.grants.cornerRadius
+  return { clipCapRatio: capped ? DEFAULT_CORNER_RATIO : Number.POSITIVE_INFINITY }
+}
+
 export function deviceGeometryFor(layer: DeviceLayer, lookup: AssetLookup): DeviceGeometry {
-  return deviceGeometry(layer.frame, layer.width, screenAspectFor(layer, lookup), layer.frameOptions)
+  return deviceGeometry(layer.frame, layer.width, screenAspectFor(layer, lookup), layer.frameOptions, cornerPolicyFor(layer, lookup))
 }
 
 export type FlatLayer = {

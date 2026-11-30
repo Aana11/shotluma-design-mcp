@@ -157,13 +157,45 @@ function imageHtml(layer: ImageLayer, size: { width: number; height: number }, l
     + '</div></div>'
 }
 
+/** Rough perceived lightness of a hex/rgb color (used to pick readable chrome text). */
+function isLight(color: string): boolean {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})/i.exec(color)?.[1]
+  const rgb = hex
+    ? (hex.length === 3 ? hex.split('').map((c) => parseInt(c + c, 16)) : [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)))
+    : (/rgba?\(([^)]*)\)/.exec(color)?.[1] ?? '0,0,0').split(',').slice(0, 3).map(Number)
+  const [r = 0, g = 0, b = 0] = rgb
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150
+}
+
+/** Smooth gradient through sampled edge colors (stops at segment centres). */
+const edgeGradient = (direction: string, colors: string[]) =>
+  `linear-gradient(${direction}, ${colors.map((color, i) => `${color} ${(((i + 0.5) / colors.length) * 100).toFixed(2)}%`).join(', ')})`
+
+/**
+ * Fills the band between a rounded display and an inset screenshot with the
+ * screenshot's own sampled edge colors: side halves follow the left/right
+ * columns, top/bottom strips follow the first/last rows. Only colors are used;
+ * the screenshot pixels are never stretched or copied.
+ */
+function edgeBand(asset: Asset | undefined, g: ReturnType<typeof deviceGeometryFor>): string {
+  const edges = asset?.edges
+  if (!edges || g.cornerMode !== 'inset') return ''
+  const d = g.display
+  const inset = g.screen.x - d.x
+  const strip = Math.max(inset + 1, 1)
+  return `<div class="part" style="left:0;top:0;width:50%;height:100%;background:${edgeGradient('to bottom', edges.left)}"></div>`
+    + `<div class="part" style="left:50%;top:0;width:50%;height:100%;background:${edgeGradient('to bottom', edges.right)}"></div>`
+    + `<div class="part" style="left:0;top:0;width:100%;height:${px(strip)};background:${edgeGradient('to right', edges.top)}"></div>`
+    + `<div class="part" style="left:0;bottom:0;top:auto;width:100%;height:${px(strip)};background:${edgeGradient('to right', edges.bottom)}"></div>`
+}
+
 const darken = (color: string) => `color-mix(in srgb, ${color} 62%, black)`
 
 function deviceHtml(layer: DeviceLayer, lookup: AssetLookup, options: HtmlOptions): string {
   const g = deviceGeometryFor(layer, lookup)
   const o = layer.frameOptions
   const asset = layer.assetId ? lookup(layer.assetId) : undefined
-  const radius = Math.max(0, Math.min(g.screenRadius, cornerRadiusCap(asset, g.screen)))
+  const radius = g.contentRadius
   const parts: string[] = []
   const body = g.body
   const unit = body.width
@@ -201,7 +233,9 @@ function deviceHtml(layer: DeviceLayer, lookup: AssetLookup, options: HtmlOption
         const pillX = t.x + t.width * 0.22
         const pillW = t.width * 0.56
         const pillH = t.height * 0.56
-        parts.push(`<div class="part pill" style="left:${px(pillX)};top:${px(t.y + (t.height - pillH) / 2)};width:${px(pillW)};height:${px(pillH)};border-radius:${px(pillH / 2)};font-size:${px(pillH * 0.5)}">${escapeHtml(o.addressText ?? '')}</div>`)
+        const light = isLight(chrome)
+        const pillColors = light ? 'background:rgba(0,0,0,0.07);color:rgba(0,0,0,0.55)' : 'background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.75)'
+        parts.push(`<div class="part pill" style="left:${px(pillX)};top:${px(t.y + (t.height - pillH) / 2)};width:${px(pillW)};height:${px(pillH)};border-radius:${px(pillH / 2)};font-size:${px(pillH * 0.5)};${pillColors}">${escapeHtml(o.addressText ?? '')}</div>`)
       }
     }
     if (g.base) {
@@ -210,10 +244,16 @@ function deviceHtml(layer: DeviceLayer, lookup: AssetLookup, options: HtmlOption
       parts.push(`<div class="part" style="left:${px(b.x + b.width * 0.42)};top:${px(b.y)};width:${px(b.width * 0.16)};height:${px(b.height * 0.32)};border-radius:0 0 ${px(b.height * 0.3)} ${px(b.height * 0.3)};background:${darken(o.color)}"></div>`)
     }
   } else if (layer.shadow) {
-    parts.push(`<div class="part" style="left:${px(g.screen.x)};top:${px(g.screen.y)};width:${px(g.screen.width)};height:${px(g.screen.height)};border-radius:${px(radius)};box-shadow:${shadowCss(layer.shadow)}"></div>`)
+    parts.push(`<div class="part" style="left:${px(g.display.x)};top:${px(g.display.y)};width:${px(g.display.width)};height:${px(g.display.height)};border-radius:${px(g.displayRadius)};box-shadow:${shadowCss(layer.shadow)}"></div>`)
   }
+  // Rounded display. In inset mode the screenshot sits fully inside it; the thin band
+  // around it (screenColor) keeps realistic rounded corners without cutting any pixel.
+  const d = g.display
+  const toolbarFrame = layer.frame === 'browser' || layer.frame === 'window'
+  const displayCorners = toolbarFrame ? `0 0 ${px(g.bodyRadius)} ${px(g.bodyRadius)}` : px(g.displayRadius)
+  parts.push(`<div class="part" style="left:${px(d.x)};top:${px(d.y)};width:${px(d.width)};height:${px(d.height)};border-radius:${displayCorners};overflow:hidden;background:${o.screenColor ?? '#0b0b0c'}">${o.screenColor ? '' : edgeBand(asset, g)}</div>`)
   const s = g.screen
-  const screenStyle = `left:${px(s.x)};top:${px(s.y)};width:${px(s.width)};height:${px(s.height)};border-radius:${px(radius)};background:${o.screenColor}`
+  const screenStyle = `left:${px(s.x)};top:${px(s.y)};width:${px(s.width)};height:${px(s.height)};border-radius:${px(radius)};background:${o.screenColor ?? '#0b0b0c'}`
   if (!asset) {
     parts.push(`<div class="clip" style="${screenStyle}"><div class="ph" style="inset:0;width:auto;height:auto"><span>screen (no asset)</span></div></div>`)
   } else if (options.mode === 'layout' && isProtected(asset)) {
@@ -391,7 +431,7 @@ html,body{margin:0;padding:0;background:transparent;width:${page.width}px;height
 .fill{inset:0;width:100%;height:100%}
 .clipin{position:absolute;inset:0;overflow:hidden}
 .clip img,.clipin img{position:absolute;display:block;max-width:none;max-height:none;image-rendering:auto}
-.pill{background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.75);font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden}
+.pill{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden}
 .ph{background:repeating-linear-gradient(45deg,#cfd6e0 0 14px,#e3e8ef 14px 28px);outline:2px dashed #7b8798;outline-offset:-2px;display:flex;align-items:center;justify-content:center;overflow:hidden;inset:auto}
 .ph span{font:600 max(12px,1.2vmin)/1.2 system-ui,sans-serif;color:#334155;background:rgba(255,255,255,0.85);padding:4px 8px;border-radius:6px;text-align:center}
 ${isolate}`

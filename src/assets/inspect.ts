@@ -80,7 +80,7 @@ function svgSize(text: string): { width: number; height: number } {
   return { width: Math.round(width), height: Math.round(height) }
 }
 
-export type AssetMetadata = { mime: Asset['mime']; ext: string; width: number; height: number; sha256: string; bytes: number }
+export type AssetMetadata = { mime: Asset['mime']; ext: string; width: number; height: number; sha256: string; bytes: number; edges?: Asset['edges'] }
 
 export async function readAssetMetadata(bytes: Buffer, maxPixels: number): Promise<AssetMetadata> {
   const format = detectFormat(bytes)
@@ -97,5 +97,40 @@ export async function readAssetMetadata(bytes: Buffer, maxPixels: number): Promi
   if (!meta.width || !meta.height) throw new DesignError('UNSUPPORTED_ASSET', 'Could not read image dimensions.')
   // EXIF orientations 5–8 swap the displayed axes; browsers honour EXIF orientation for <img>.
   const swap = (meta.orientation ?? 1) >= 5
-  return { ...base, width: swap ? meta.height : meta.width, height: swap ? meta.width : meta.height }
+  const edges = await sampleEdges(bytes, maxPixels).catch(() => undefined)
+  return { ...base, width: swap ? meta.height : meta.width, height: swap ? meta.width : meta.height, ...(edges ? { edges } : {}) }
+}
+
+const EDGE_SEGMENTS = 24
+
+/**
+ * Reads (never modifies) the outermost pixel row/column on each side and
+ * averages them in segments. Devices paint their rounded display band with
+ * these colors so the screen looks edge-to-edge while the screenshot itself is
+ * drawn untouched on top. Transparent edge pixels fall back to near-black.
+ */
+async function sampleEdges(bytes: Buffer, maxPixels: number): Promise<Asset['edges']> {
+  const { data, info } = await sharp(bytes, { limitInputPixels: maxPixels }).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const line = (count: number, at: (i: number) => number) => Array.from({ length: EDGE_SEGMENTS }, (_, segment) => {
+    const from = Math.floor((segment * count) / EDGE_SEGMENTS)
+    const to = Math.max(from + 1, Math.floor(((segment + 1) * count) / EDGE_SEGMENTS))
+    const sum = [0, 0, 0]
+    let opaque = 0
+    for (let i = from; i < to; i += 1) {
+      const offset = at(i) * 4
+      if (data[offset + 3]! < 255) continue
+      opaque += 1
+      for (let c = 0; c < 3; c += 1) sum[c]! += data[offset + c]!
+    }
+    if (opaque === 0) return '#0b0b0c'
+    return `#${sum.map((value) => Math.round(value / opaque).toString(16).padStart(2, '0')).join('')}`
+  })
+  const w = info.width
+  const h = info.height
+  return {
+    top: line(w, (x) => x),
+    bottom: line(w, (x) => (h - 1) * w + x),
+    left: line(h, (y) => y * w),
+    right: line(h, (y) => y * w + w - 1),
+  }
 }

@@ -208,12 +208,13 @@ export const DeviceFrameOptions = z.object({
   color: Color.default('#1c1c1e').describe('Frame body color.'),
   bezel: z.number().min(0).max(0.2).optional().describe('Bezel thickness as a fraction of the device width. Omit for the frame default.'),
   cornerRadius: z.number().min(0).max(0.5).optional().describe('Outer corner radius as a fraction of the device width.'),
-  screenRadius: z.number().min(0).max(10_000).optional().describe('Requested screen corner radius in canvas px. Capped by the asset protection policy.'),
+  screenRadius: z.number().min(0).max(10_000).optional().describe('Display corner radius in canvas px (default: concentric with the body).'),
+  screenCorners: z.enum(['auto', 'inset', 'clip']).default('auto').describe('auto/inset: rounded display, screenshot placed fully inside it (no pixel cut). clip: round the screenshot itself; capped to 3% of its shorter side on protected screenshots unless the cornerRadius grant exists.'),
   buttons: z.boolean().default(true).describe('Phone/tablet side buttons (drawn outside the screen).'),
   depth: z.number().min(0).max(1).default(0).describe('0 = flat; >0 adds a program-drawn 3D edge.'),
   chromeColor: Color.optional().describe('Toolbar / title bar color for browser and window frames.'),
   addressText: z.string().max(120).optional().describe('Text in the browser address pill (plain text, never loaded).'),
-  screenColor: Color.default('#0b0b0c').describe('Color behind the screenshot (letterbox) and of empty placeholder screens.'),
+  screenColor: Color.optional().describe('Display color around the screenshot. Default: the uniform edge colors of the screenshot (seamless rounded display), else near-black.'),
 })
 
 export const DeviceLayer = z.object({
@@ -295,6 +296,8 @@ export const Asset = z.object({
   fontFamily: z.string().max(120).optional().describe('CSS family name registered for font assets.'),
   importedAt: z.string(),
   replacedBy: Id.optional(),
+  edges: z.object({ top: z.array(Color).max(64), bottom: z.array(Color).max(64), left: z.array(Color).max(64), right: z.array(Color).max(64) }).optional()
+    .describe('Average colors of the outermost pixel row/column, in segments, sampled (read-only) at import. Used to fill the rounded display band around a screenshot.'),
 })
 export type Asset = z.infer<typeof Asset>
 

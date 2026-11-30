@@ -1,0 +1,302 @@
+{
+  "schemaVersion": 1,
+  "id": "pr_1zw57y2h",
+  "name": "Single device, minimal",
+  "createdAt": "2026-11-30T08:45:17.389Z",
+  "updatedAt": "2026-11-30T08:45:17.430Z",
+  "revision": 2,
+  "brand": null,
+  "assets": [
+    {
+      "id": "as_pgd27q1t",
+      "name": "phone-notes.png",
+      "file": "assets/as_pgd27q1t.png",
+      "mime": "image/png",
+      "width": 1080,
+      "height": 2340,
+      "aspectRatio": 0.461538,
+      "bytes": 203018,
+      "sha256": "671a388fbc9acb4f7a75ab0c99a483322bb24124c6d2c416b0850faee36bb663",
+      "purpose": "screenshot",
+      "protection": {
+        "enabled": true,
+        "grants": {}
+      },
+      "importedAt": "2026-11-30T08:45:17.418Z",
+      "edges": {
+        "top": [
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7"
+        ],
+        "bottom": [
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc",
+          "#fbfbfc"
+        ],
+        "left": [
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f6f7f9",
+          "#fbfbfc",
+          "#fbfbfc"
+        ],
+        "right": [
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f4f5f7",
+          "#f6f7f9",
+          "#fbfbfc",
+          "#fbfbfc"
+        ]
+      }
+    },
+    {
+      "id": "as_09szjqby",
+      "name": "logo.svg",
+      "file": "assets/as_09szjqby.svg",
+      "mime": "image/svg+xml",
+      "width": 512,
+      "height": 512,
+      "aspectRatio": 1,
+      "bytes": 485,
+      "sha256": "39161950e3a511edf12e7546e3436c73bcfa89787888d1b6663d7544f269f9b2",
+      "purpose": "logo",
+      "protection": {
+        "enabled": true,
+        "grants": {}
+      },
+      "importedAt": "2026-11-30T08:45:17.419Z"
+    }
+  ],
+  "pages": [
+    {
+      "id": "pg_ksxlqdv7",
+      "name": "Minimal",
+      "width": 1080,
+      "height": 1920,
+      "background": {
+        "type": "solid",
+        "color": "#F5F2EC"
+      },
+      "layers": [
+        {
+          "id": "halo",
+          "x": 90,
+          "y": 820,
+          "width": 900,
+          "rotation": 0,
+          "opacity": 1,
+          "visible": true,
+          "locked": false,
+          "type": "shape",
+          "shape": "ellipse",
+          "height": 900,
+          "fill": {
+            "type": "radial",
+            "cx": 0.5,
+            "cy": 0.5,
+            "stops": [
+              {
+                "color": "#E8E0D0",
+                "at": 0
+              },
+              {
+                "color": "#F5F2EC",
+                "at": 1
+              }
+            ]
+          },
+          "cornerRadius": 0
+        },
+        {
+          "id": "logo",
+          "x": 496,
+          "y": 104,
+          "width": 88,
+          "rotation": 0,
+          "opacity": 1,
+          "visible": true,
+          "locked": false,
+          "type": "image",
+          "assetId": "as_09szjqby",
+          "fit": "contain",
+          "cornerRadius": 0
+        },
+        {
+          "id": "headline",
+          "x": 80,
+          "y": 236,
+          "width": 920,
+          "rotation": 0,
+          "opacity": 1,
+          "visible": true,
+          "locked": false,
+          "type": "text",
+          "text": "Every idea,\nin one place.",
+          "style": {
+            "fontFamily": "\"Segoe UI\", \"Helvetica Neue\", Arial, \"Microsoft YaHei\", \"PingFang SC\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", sans-serif",
+            "fontSize": 96,
+            "fontWeight": 800,
+            "italic": false,
+            "color": "#1A1A1A",
+            "align": "center",
+            "verticalAlign": "top",
+            "lineHeight": 1.06,
+            "letterSpacing": -1.5,
+            "textTransform": "none",
+            "underline": false
+          }
+        },
+        {
+          "id": "sub",
+          "x": 80,
+          "y": 470,
+          "width": 920,
+          "rotation": 0,
+          "opacity": 1,
+          "visible": true,
+          "locked": false,
+          "type": "text",
+          "text": "Capture a note in seconds. Find it in one.",
+          "style": {
+            "fontFamily": "\"Segoe UI\", \"Helvetica Neue\", Arial, \"Microsoft YaHei\", \"PingFang SC\", \"Noto Sans CJK SC\", \"Source Han Sans SC\", sans-serif",
+            "fontSize": 38,
+            "fontWeight": 500,
+            "italic": false,
+            "color": "#5C5750",
+            "align": "center",
+            "verticalAlign": "top",
+            "lineHeight": 1.35,
+            "letterSpacing": 0,
+            "textTransform": "none",
+            "underline": false
+          }
+        },
+        {
+          "id": "phone",
+          "x": 245,
+          "y": 610,
+          "width": 590,
+          "rotation": 0,
+          "opacity": 1,
+          "visible": true,
+          "locked": false,
+          "shadow": {
+            "x": 0,
+            "y": 28,
+            "blur": 70,
+            "spread": 0,
+            "color": "rgba(15,23,42,0.28)"
+          },
+          "type": "device",
+          "frame": "phone",
+          "assetId": "as_pgd27q1t",
+          "height": 1212.494,
+          "frameOptions": {
+            "color": "#1B1B1D",
+            "screenCorners": "auto",
+            "buttons": true,
+            "depth": 0
+          }
+        }
+      ]
+    }
+  ],
+  "audit": [
+    {
+      "at": "2026-11-30T08:45:17.389Z",
+      "action": "create_project",
+      "detail": "no brand configuration"
+    },
+    {
+      "at": "2026-11-30T08:45:17.420Z",
+      "action": "import_assets",
+      "detail": "as_pgd27q1t, as_09szjqby"
+    },
+    {
+      "at": "2026-11-30T08:45:19.029Z",
+      "action": "export",
+      "detail": "1 file(s) to D:\\桌面\\design\\shotluma-design-mcp\\examples\\showcase\\01-single-device-minimal\\exports (revision 2)"
+    }
+  ]
+}

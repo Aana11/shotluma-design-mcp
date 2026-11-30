@@ -293,7 +293,8 @@ export function generateLayouts(request: LayoutRequest): LayoutVariant[] {
           width: r(p.width),
           rotation: p.rotation,
           frameOptions: { color: request.frameColor ?? '#1c1c1e' },
-          shadow: { x: 0, y: r(Math.min(W, H) * 0.02), blur: r(Math.min(W, H) * 0.06), spread: 0, color: 'rgba(0,0,0,0.22)' },
+          // Shadow blur stays below the gap so one device's shadow never falls on a neighbour's screenshot.
+          shadow: { x: 0, y: r(Math.min(W, H) * 0.015), blur: r(Math.min(Math.min(W, H) * 0.05, gap * 0.8)), spread: 0, color: 'rgba(0,0,0,0.22)' },
         },
       })
     })

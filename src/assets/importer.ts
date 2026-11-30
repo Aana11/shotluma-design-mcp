@@ -107,6 +107,7 @@ export async function importAssets(
         purpose: item.purpose,
         protection: { enabled: item.protect ?? brandDefault ?? defaultProtection(item.purpose), grants: {} },
         ...(fontFamily ? { fontFamily } : {}),
+        ...(meta.edges ? { edges: meta.edges } : {}),
         importedAt: new Date().toISOString(),
       }
       project.assets.push(asset)

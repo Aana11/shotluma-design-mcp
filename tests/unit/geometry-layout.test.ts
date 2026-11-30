@@ -24,6 +24,30 @@ describe('device geometry', () => {
     }
   })
 
+  it('inset corners: rounded display, concentric body, screenshot corners never cut', () => {
+    for (const frame of ['phone', 'tablet', 'thin', 'laptop'] as const) {
+      for (const aspect of ASPECTS) {
+        const g = deviceGeometry(frame, 600, aspect)
+        expect(g.cornerMode).toBe('inset')
+        expect(g.contentRadius).toBe(0)
+        expect(g.displayRadius).toBeGreaterThan(0)
+        // top-left screenshot corner must lie inside the display's rounded corner circle
+        const cx = g.display.x + g.displayRadius
+        const cy = g.display.y + g.displayRadius
+        expect(Math.hypot(g.screen.x - cx, g.screen.y - cy)).toBeLessThanOrEqual(g.displayRadius + 1e-9)
+        if (frame !== 'laptop') expect(g.bodyRadius).toBeCloseTo(g.displayRadius + (g.display.x - g.body.x), 9)
+      }
+    }
+  })
+
+  it('clip corners are capped on protected screenshots unless granted', () => {
+    const capped = deviceGeometry('phone', 600, 0.46, { screenCorners: 'clip' }, { clipCapRatio: 0.03 })
+    const granted = deviceGeometry('phone', 600, 0.46, { screenCorners: 'clip' }, { clipCapRatio: Number.POSITIVE_INFINITY })
+    expect(capped.contentRadius).toBeCloseTo(0.03 * capped.screen.width, 6)
+    expect(granted.contentRadius).toBeGreaterThan(capped.contentRadius * 3)
+    expect(capped.screen.width / capped.screen.height).toBeCloseTo(0.46, 9)
+  })
+
   it('inverts height → width', () => {
     for (const frame of DEVICE_FRAMES) {
       const width = deviceWidthForHeight(frame, 1500, 0.46)

@@ -141,7 +141,18 @@ export function validatePage(project: Project, page: Page, evidence: PageEvidenc
     }
     // Pixel evidence that no box-level check explains (e.g. a shadow cast onto the asset).
     if (report && report.occlusion.mismatchedPixels > 0 && occluders.length === 0 && !hasGrant(asset, 'occlusion')) {
-      push({ severity: 'error', code: 'PROTECTED_PIXELS_ALTERED', message: `${report.occlusion.mismatchedPixels} of ${report.occlusion.comparedPixels} protected pixels of layer ${flat.layer.id} differ from the isolated reference render (max channel diff ${report.occlusion.maxChannelDiff}); something (often a shadow) is drawn over it.`, layerId: flat.layer.id, assetId: asset.id })
+      const suspects = visible
+        .filter((other) => other.order > flat.order && other.layer.shadow)
+        .filter((other) => {
+          const s = other.layer.shadow!
+          const reach = s.blur + Math.abs(s.spread)
+          const b = other.bounds
+          const grown = rectCorners({ x: b.x + Math.min(0, s.x) - reach, y: b.y + Math.min(0, s.y) - reach, width: b.width + Math.abs(s.x) + 2 * reach, height: b.height + Math.abs(s.y) + 2 * reach })
+          return intersectionArea(grown, polygon) > 0
+        })
+        .map((other) => other.layer.id)
+      const culprit = suspects.length > 0 ? ` Likely cause: the shadow of ${suspects.join(', ')} — reduce its blur/offset or add space.` : ' Something (often a shadow) is drawn over it.'
+      push({ severity: 'error', code: 'PROTECTED_PIXELS_ALTERED', message: `${report.occlusion.mismatchedPixels} of ${report.occlusion.comparedPixels} protected pixels of layer ${flat.layer.id} differ from the isolated reference render (max channel diff ${report.occlusion.maxChannelDiff}).${culprit}`, layerId: flat.layer.id, assetId: asset.id })
     }
     if (report && !report.source.pass) {
       const detail = report.source.mode === 'exact'
@@ -160,7 +171,7 @@ export function validatePage(project: Project, page: Page, evidence: PageEvidenc
     }
     if (flat.layer.type === 'device') {
       const radius = effectiveScreenRadius(flat, lookup)
-      if (radius > 0) push({ severity: 'info', code: 'SCREEN_CORNER_RADIUS', message: `Screen corners of ${flat.layer.id} are rounded with radius ${radius.toFixed(1)}px (policy-capped).`, layerId: flat.layer.id, assetId: asset.id })
+      if (radius > 0) push({ severity: 'info', code: 'SCREEN_CORNER_RADIUS', message: `Screenshot corners of ${flat.layer.id} are clipped with radius ${radius.toFixed(1)}px (clip mode; capped unless the cornerRadius grant exists). The default inset mode rounds the display without cutting the screenshot.`, layerId: flat.layer.id, assetId: asset.id })
     }
   }
 

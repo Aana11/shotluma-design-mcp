@@ -1,0 +1,246 @@
+[
+  {
+    "case": "01-single-device-minimal",
+    "title": "Single device, minimal (1080×1920)",
+    "files": [
+      "examples/showcase/01-single-device-minimal/exports/01-Minimal-1080x1920.png"
+    ],
+    "validation": {
+      "errors": 0,
+      "warnings": 0,
+      "suggestions": 0,
+      "info": 0
+    },
+    "notes": [],
+    "fidelity": [
+      {
+        "layer": "logo",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "phone",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      }
+    ],
+    "renderMs": [
+      391
+    ]
+  },
+  {
+    "case": "02-two-devices-side",
+    "title": "Two devices, side composition (1920×1080)",
+    "files": [
+      "examples/showcase/02-two-devices-side/exports/01-Side-by-side-1920x1080.png"
+    ],
+    "validation": {
+      "errors": 0,
+      "warnings": 0,
+      "suggestions": 0,
+      "info": 0
+    },
+    "notes": [],
+    "fidelity": [
+      {
+        "layer": "logo",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "phone-a",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "phone-b",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      }
+    ],
+    "renderMs": [
+      330
+    ]
+  },
+  {
+    "case": "03-three-devices",
+    "title": "Three devices (1290×2796), started from generate_layout then refined",
+    "files": [
+      "examples/showcase/03-three-devices/exports/01-Three-screens-1290x2796.png"
+    ],
+    "validation": {
+      "errors": 0,
+      "warnings": 0,
+      "suggestions": 0,
+      "info": 0
+    },
+    "notes": [],
+    "fidelity": [
+      {
+        "layer": "logo",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "dev_uabn1xgc",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "dev_t1tznaht",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "dev_z3fuhluo",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      }
+    ],
+    "renderMs": [
+      445
+    ]
+  },
+  {
+    "case": "04-landscape-product-intro",
+    "title": "Landscape product introduction (1920×1280)",
+    "files": [
+      "examples/showcase/04-landscape-product-intro/exports/01-Product-intro-1920x1280.png"
+    ],
+    "validation": {
+      "errors": 0,
+      "warnings": 0,
+      "suggestions": 0,
+      "info": 0
+    },
+    "notes": [],
+    "fidelity": [
+      {
+        "layer": "logo",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "browser",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      }
+    ],
+    "renderMs": [
+      227
+    ]
+  },
+  {
+    "case": "05-tablet-japanese",
+    "title": "Tablet introduction with 3D frame and Japanese copy (1080×1350)",
+    "files": [
+      "examples/showcase/05-tablet-japanese/exports/01-Tablet-1080x1350.png"
+    ],
+    "validation": {
+      "errors": 0,
+      "warnings": 0,
+      "suggestions": 0,
+      "info": 0
+    },
+    "notes": [],
+    "fidelity": [
+      {
+        "layer": "tablet",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      }
+    ],
+    "renderMs": [
+      233
+    ]
+  },
+  {
+    "case": "06-series-zh",
+    "title": "Three-page series with a shared visual system (3 × 1080×1920, Chinese copy)",
+    "files": [
+      "examples/showcase/06-series-zh/exports/01-01-灵感-1080x1920.png",
+      "examples/showcase/06-series-zh/exports/02-02-专注-1080x1920.png",
+      "examples/showcase/06-series-zh/exports/03-03-隐私-1080x1920.png",
+      "examples/showcase/06-series-zh/exports/Three-page-series-with-a-shared-visual-system.zip",
+      "examples/showcase/06-series-zh/exports/Three-page-series-with-a-shared-visual-system.shotluma"
+    ],
+    "validation": {
+      "errors": 0,
+      "warnings": 0,
+      "suggestions": 0,
+      "info": 0
+    },
+    "notes": [],
+    "fidelity": [
+      {
+        "layer": "logo",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "phone",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "logo",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "phone",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "logo",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "phone-a",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "phone-b",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      }
+    ],
+    "renderMs": [
+      186,
+      194,
+      200
+    ]
+  },
+  {
+    "case": "07-free-composition",
+    "title": "Free composition without any preset layout (1200×1500, non-standard)",
+    "files": [
+      "examples/showcase/07-free-composition/exports/01-Free-1200x1500.png"
+    ],
+    "validation": {
+      "errors": 0,
+      "warnings": 0,
+      "suggestions": 0,
+      "info": 0
+    },
+    "notes": [],
+    "fidelity": [
+      {
+        "layer": "window",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      },
+      {
+        "layer": "phone",
+        "occlusionMismatch": 0,
+        "source": "skipped"
+      }
+    ],
+    "renderMs": [
+      185
+    ]
+  }
+]
