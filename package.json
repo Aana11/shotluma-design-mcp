@@ -1,45 +1,89 @@
 {
-  "name": "shotluma-design-mcp",
-  "version": "0.1.0",
-  "description": "Local, model-agnostic MCP design engine: AI makes design decisions, a headless renderer composes them deterministically, and original screenshots/logos stay byte-exact protected layers.",
+  "name": "@shotluma/design-mcp",
+  "version": "0.2.0",
+  "description": "Local, model-agnostic MCP design engine (ShotLuma Design): AI makes design decisions, a headless renderer composes them deterministically, and original screenshots/logos stay byte-exact protected layers.",
   "type": "module",
   "license": "MIT",
-  "author": "shotluma-design-mcp contributors",
-  "keywords": ["mcp", "model-context-protocol", "design", "screenshots", "app-store", "marketing", "renderer", "playwright"],
+  "author": "Aana11",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "design",
+    "screenshots",
+    "app-store",
+    "marketing",
+    "renderer",
+    "playwright",
+    "codex-plugin",
+    "claude-code-plugin",
+    "shotluma"
+  ],
   "bin": {
     "shotluma-design-mcp": "dist/cli.js"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
     "./package.json": "./package.json"
   },
-  "files": ["dist", "README.md", "LICENSE", "NOTICE", "ASSET_LICENSES.md", "docs/*.md", "examples/brand.example.json"],
-  "engines": { "node": ">=20.10" },
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE",
+    "ASSET_LICENSES.md",
+    "docs/*.md",
+    "examples/brand.example.json"
+  ],
+  "engines": {
+    "node": ">=20.10"
+  },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json --emitDeclarationOnly && node scripts/bundle.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:integration": "npm run build && vitest run tests/integration",
     "test:rendering": "vitest run tests/rendering",
+    "test:package": "npm run build && node scripts/check-package.mjs",
+    "check:version": "node scripts/version-sync.mjs --check",
+    "check:plugin": "node scripts/check-plugin.mjs",
     "fixtures": "tsx scripts/make-fixtures.ts",
     "showcase": "npm run build && tsx examples/run-showcase.ts",
     "doctor": "node dist/cli.js doctor",
+    "version": "node scripts/version-sync.mjs && git add plugins .claude-plugin .agents",
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "jszip": "3.10.1",
     "playwright-core": "1.62.1",
-    "sharp": "0.35.5",
-    "zod": "4.6.7"
+    "sharp": "0.35.5"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "24.10.1",
+    "esbuild": "0.28.2",
+    "jszip": "3.10.1",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "zod": "4.6.7"
+  },
+  "homepage": "https://github.com/Aana11/shotluma-design-mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Aana11/shotluma-design-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Aana11/shotluma-design-mcp/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

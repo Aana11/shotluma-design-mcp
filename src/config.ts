@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { appDirs, isInstallLocation, isTooBroad, readUserConfig } from './app-dirs.js'
 
 /** Resource limits. All are configurable through environment variables. */
 export type Limits = {
@@ -44,12 +45,24 @@ export function loadLimits(env: NodeJS.ProcessEnv = process.env): Limits {
   }
 }
 
+export type LoadOptions = {
+  /**
+   * Also use the per-user defaults: directories granted with `shotluma-design-mcp allow`
+   * (user config file), the default design workspace, and the browser path saved there.
+   * The CLI enables this; library callers and tests get the plain behaviour.
+   */
+  userDefaults?: boolean
+}
+
 /**
  * Builds the configuration from CLI flags and environment variables.
  * `--allow <dir>` may repeat; SHOTLUMA_ALLOWED_DIRS uses the platform path delimiter.
- * Without any configured directory the current working directory is the only root.
+ * Without any configured directory the current working directory is the only root
+ * (with userDefaults: also the default workspace and the user-granted directories,
+ * and the working directory only when it is a real workspace — never a filesystem
+ * root, the home directory itself, or a package/plugin installation folder).
  */
-export function loadConfig(argv: string[] = [], env: NodeJS.ProcessEnv = process.env): ServerConfig {
+export function loadConfig(argv: string[] = [], env: NodeJS.ProcessEnv = process.env, options: LoadOptions = {}): ServerConfig {
   const roots: string[] = []
   let allowImageReturn = env['SHOTLUMA_DISABLE_IMAGE_RETURN'] !== '1'
   let browserPath = env['SHOTLUMA_BROWSER_PATH'] || undefined
@@ -68,7 +81,17 @@ export function loadConfig(argv: string[] = [], env: NodeJS.ProcessEnv = process
   }
   const envRoots = (env['SHOTLUMA_ALLOWED_DIRS'] ?? '').split(path.delimiter).map((item) => item.trim()).filter(Boolean)
   roots.push(...envRoots)
-  if (roots.length === 0) roots.push(process.cwd())
+  if (options.userDefaults) {
+    // Order matters: relative paths resolve against the first root.
+    const cwd = process.cwd()
+    if (roots.length === 0 && !isTooBroad(cwd) && !isInstallLocation(cwd)) roots.push(cwd)
+    const user = readUserConfig(env)
+    roots.push(...user.allowedDirs)
+    browserPath ??= user.browserPath
+    if (env['SHOTLUMA_NO_DEFAULT_WORKSPACE'] !== '1') roots.push(appDirs(env).workspace)
+  } else if (roots.length === 0) {
+    roots.push(process.cwd())
+  }
   return {
     allowedRoots: [...new Set(roots.map((root) => path.resolve(root)))],
     limits: loadLimits(env),

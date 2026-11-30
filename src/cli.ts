@@ -3,7 +3,10 @@
  * shotluma-design-mcp CLI.
  *
  *   shotluma-design-mcp [serve] [--allow <dir>]... [--browser <exe>] [--no-image-return]
+ *   shotluma-design-mcp setup [--no-download] [--skip-render]
  *   shotluma-design-mcp doctor
+ *   shotluma-design-mcp info
+ *   shotluma-design-mcp allow <dir> | disallow <dir> | allowed
  *   shotluma-design-mcp install-browser
  *   shotluma-design-mcp validate <project>
  *   shotluma-design-mcp render <project> [--page <id>]
@@ -15,24 +18,31 @@ console.info = (...args: unknown[]) => console.error(...args)
 console.debug = (...args: unknown[]) => console.error(...args)
 
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { appDirs, isInstallLocation, isTooBroad, readUserConfig, writeUserConfig } from './app-dirs.js'
 import { loadConfig } from './config.js'
+import { browserStatus, fontReport, nodeSupported, renderSelfTest, serverInfo } from './diagnostics.js'
 import { DesignError } from './errors.js'
 import { log } from './log.js'
 import { createMcpServer } from './mcp/server.js'
-import { BROWSER_INSTALL_HINT, locateBrowser } from './renderer/browser.js'
 import { DesignService } from './service/design-service.js'
 import { VERSION } from './version.js'
 
 const out = (value: unknown) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}\n`)
 
-const COMMANDS = new Set(['serve', 'doctor', 'install-browser', 'validate', 'render', 'export', 'help', '--help', '-h', 'version', '--version'])
+const COMMANDS = new Set([
+  'serve', 'setup', 'doctor', 'info', 'allow', 'disallow', 'allowed', 'install-browser',
+  'validate', 'render', 'export', 'help', '--help', '-h', 'version', '--version', '-v',
+])
+
+const userConfig = (argv: string[]) => loadConfig(argv, process.env, { userDefaults: true })
 
 async function serve(argv: string[]) {
-  const config = loadConfig(argv)
+  const config = userConfig(argv)
   const service = new DesignService(config)
   const server = createMcpServer(service)
   server.server.oninitialized = () => {
@@ -58,55 +68,128 @@ async function serve(argv: string[]) {
   log('info', `v${VERSION} ready on stdio. Allowed directories: ${service.guard.allowedRoots.join(', ')}`)
 }
 
+/** Read-only health check: Node, browser, a real render/export, fonts. Never downloads anything. */
 async function doctor(argv: string[]) {
-  const config = loadConfig(argv)
-  const report: Record<string, unknown> = { version: VERSION, node: process.version, platform: `${process.platform}-${process.arch}`, allowedDirectories: config.allowedRoots }
-  let ok = true
-  try {
-    const location = locateBrowser(config.browserPath)
-    report['browser'] = location ?? `not found — ${BROWSER_INSTALL_HINT}`
-    if (!location) ok = false
-  } catch (error) {
-    report['browser'] = (error as Error).message
-    ok = false
-  }
-  if (ok) {
-    const service = new DesignService(config)
-    try {
-      const { Renderer } = await import('./renderer/renderer.js')
-      const renderer = new Renderer(config)
-      const probe = ['Arial', 'Helvetica', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans', 'Noto Sans CJK SC', 'Noto Sans', 'Yu Gothic', 'DejaVu Sans']
-      const page = {
-        id: 'doctor', name: 'doctor', width: 400, height: 120, background: { type: 'solid' as const, color: '#ffffff' },
-        layers: probe.map((family, index) => ({
-          id: `t${index}`, type: 'text' as const, text: 'Aa 中文 日本語', x: 0, y: 0, width: 400, rotation: 0, opacity: 1, visible: true, locked: false,
-          style: { fontFamily: family, fontSize: 16, fontWeight: 400, italic: false, color: '#000000', align: 'left' as const, verticalAlign: 'top' as const, lineHeight: 1.2, letterSpacing: 0, textTransform: 'none' as const, underline: false },
-        })),
-      }
-      const project = { schemaVersion: 1 as const, id: 'doctor', name: 'doctor', createdAt: '', updatedAt: '', revision: 0, brand: null, assets: [], pages: [page], audit: [] }
-      const result = await renderer.renderPage({ projectDir: process.cwd(), project, page, screenshot: true, measure: false, checkFonts: true })
-      report['render'] = { ok: true, ms: result.durationMs, output: `${result.width}x${result.height}` }
-      report['fonts'] = Object.fromEntries(result.fonts.map((font, index) => [probe[index], font.status === 'ok' || font.status === 'partial-fallback' ? `available (glyphs rendered by: ${font.used.map((u) => u.family).join(", ")})` : `not installed (fell back to ${font.used.map((u) => u.family).join(', ')})`]))
-      await renderer.close()
-    } catch (error) {
-      report['render'] = { ok: false, error: (error as Error).message }
-      ok = false
-    } finally {
-      await service.close()
-    }
+  const config = userConfig(argv)
+  const info = serverInfo(config)
+  const report: Record<string, unknown> = { ...info }
+  let ok = info.nodeSupported && info.browser.found
+  if (info.browser.found) {
+    const selfTest = await renderSelfTest(config)
+    report['selfTest'] = selfTest
+    if (!selfTest.ok) ok = false
+    else report['fonts'] = await fontReport(config).catch((error: Error) => ({ error: error.message }))
   }
   report['status'] = ok ? 'ready' : 'not ready'
   out(report)
   process.exitCode = ok ? 0 : 1
 }
 
-function installBrowser() {
+function runPlaywrightInstall(args: string[]): Promise<number> {
   const require = createRequire(import.meta.url)
   const cli = path.join(path.dirname(require.resolve('playwright-core/package.json')), 'cli.js')
-  const child = spawn(process.execPath, [cli, 'install', 'chromium'], { stdio: ['ignore', 'inherit', 'inherit'] })
-  child.on('exit', (code) => {
-    process.exitCode = code ?? 1
+  return new Promise((resolve) => {
+    // Progress goes to stderr so stdout stays machine-readable.
+    const child = spawn(process.execPath, [cli, 'install', ...args], { stdio: ['ignore', 2, 2] })
+    child.on('error', () => resolve(1))
+    child.on('exit', (code) => resolve(code ?? 1))
   })
+}
+
+async function installBrowser() {
+  process.exitCode = await runPlaywrightInstall(['chromium'])
+}
+
+type Step = { step: string; status: 'ok' | 'skipped' | 'warning' | 'failed'; detail?: unknown }
+
+/**
+ * Idempotent first-run initialisation. Safe to run any number of times:
+ * creates the config folder and default workspace if missing, reuses any
+ * existing Chromium/Chrome/Edge, downloads Playwright's Chromium only when no
+ * browser is found (into the shared ms-playwright cache, reused by every
+ * version), then runs the render/export self-test and the font probe.
+ */
+async function setup(argv: string[]) {
+  const steps: Step[] = []
+  const nextSteps: string[] = []
+  const dirs = appDirs()
+  if (nodeSupported()) {
+    steps.push({ step: 'node', status: 'ok', detail: process.version })
+  } else {
+    steps.push({ step: 'node', status: 'failed', detail: `${process.version} is too old; Node.js 20.10 or newer is required.` })
+    nextSteps.push('Install Node.js 20 LTS or newer from https://nodejs.org and run setup again.')
+  }
+  fs.mkdirSync(dirs.config, { recursive: true })
+  steps.push({ step: 'config-directory', status: 'ok', detail: dirs.config })
+  fs.mkdirSync(dirs.workspace, { recursive: true })
+  steps.push({ step: 'workspace', status: 'ok', detail: dirs.workspace })
+
+  let config = userConfig(argv)
+  let browser = browserStatus(config)
+  if (browser.found) {
+    steps.push({ step: 'browser', status: 'ok', detail: `${browser.source}: ${browser.executablePath}` })
+  } else if (argv.includes('--no-download')) {
+    steps.push({ step: 'browser', status: 'failed', detail: browser.message })
+    nextSteps.push('Run setup without --no-download to download Chromium (about 150 MB, once), or install Google Chrome / Microsoft Edge.')
+  } else {
+    process.stderr.write('No Chromium-based browser found; downloading Playwright Chromium (one time, shared by all versions)...\n')
+    const code = await runPlaywrightInstall(['chromium'])
+    config = userConfig(argv)
+    browser = browserStatus(config)
+    if (browser.found) {
+      steps.push({ step: 'browser', status: 'ok', detail: `downloaded: ${browser.executablePath}` })
+    } else {
+      steps.push({ step: 'browser', status: 'failed', detail: `Chromium download failed (exit ${code}). ${browser.message}` })
+      nextSteps.push('Check network/proxy access to the Playwright download CDN, install Google Chrome / Microsoft Edge, or set SHOTLUMA_BROWSER_PATH.')
+    }
+  }
+
+  if (!browser.found) {
+    steps.push({ step: 'render-export-self-test', status: 'skipped', detail: 'no browser' })
+  } else if (argv.includes('--skip-render')) {
+    steps.push({ step: 'render-export-self-test', status: 'skipped', detail: '--skip-render' })
+  } else {
+    const selfTest = await renderSelfTest(config)
+    steps.push({ step: 'render-export-self-test', status: selfTest.ok ? 'ok' : 'failed', detail: selfTest })
+    if (!selfTest.ok) {
+      nextSteps.push(process.platform === 'linux'
+        ? 'The browser could not render. On Linux install its system libraries once: sudo npx playwright-core install-deps chromium'
+        : 'The browser could not render. Run doctor for details, or set SHOTLUMA_BROWSER_PATH to a working Chrome/Edge.')
+    } else {
+      const fonts = await fontReport(config).catch((error: Error) => ({ error: error.message }))
+      const cjk = 'cjkAvailable' in fonts && fonts.cjkAvailable
+      steps.push({ step: 'fonts', status: cjk ? 'ok' : 'warning', detail: fonts })
+      if (!cjk) nextSteps.push('No CJK system font detected. For Chinese/Japanese/Korean copy install a CJK font (e.g. Noto Sans CJK) or import a font file with import_assets (purpose "font").')
+    }
+  }
+  const failed = steps.some((step) => step.status === 'failed')
+  out({ version: VERSION, status: failed ? 'not ready' : 'ready', steps, allowedDirectories: config.allowedRoots, nextSteps })
+  process.exitCode = failed ? 1 : 0
+}
+
+const sameDir = (a: string, b: string) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b)
+
+/** Grants (or revokes) a directory persistently, in the user config file. */
+function allow(argv: string[], grant: boolean) {
+  const target = argv.find((arg) => !arg.startsWith('--'))
+  if (!target) throw new DesignError('INVALID_INPUT', `Usage: shotluma-design-mcp ${grant ? 'allow' : 'disallow'} <dir>`)
+  const dir = path.resolve(target)
+  const current = readUserConfig().allowedDirs.map((item) => path.resolve(item))
+  if (grant) {
+    if (isTooBroad(dir) && !argv.includes('--force')) {
+      throw new DesignError('PATH_TOO_BROAD', `${dir} is a filesystem root or your home folder. Grant a specific project folder instead (pass --force only if you really mean it).`)
+    }
+    if (isInstallLocation(dir)) {
+      throw new DesignError('PATH_NOT_ALLOWED', `${dir} is a package/plugin installation folder that is replaced on update. Use a folder of your own.`)
+    }
+    const allowedDirs = current.some((item) => sameDir(item, dir)) ? current : [...current, dir]
+    const file = writeUserConfig({ allowedDirs })
+    out({ ok: true, allowedDirs, configFile: file, note: 'Takes effect the next time the MCP server starts (start a new client session).' })
+  } else {
+    const allowedDirs = current.filter((item) => !sameDir(item, dir))
+    const file = writeUserConfig({ allowedDirs })
+    out({ ok: true, allowedDirs, configFile: file, removed: allowedDirs.length !== current.length })
+  }
 }
 
 function option(argv: string[], name: string): string | undefined {
@@ -118,8 +201,8 @@ async function oneShot(command: string, argv: string[]) {
   const target = argv.find((arg, index) => !arg.startsWith('--') && !(index > 0 && argv[index - 1]?.startsWith('--') && ['--out', '--page', '--allow', '--root', '--browser'].includes(argv[index - 1]!)))
   if (!target) throw new DesignError('INVALID_INPUT', `Usage: shotluma-design-mcp ${command} <project-dir>`)
   const projectDir = path.resolve(target)
-  const allow = argv.includes('--allow') || argv.includes('--root') ? argv : [...argv, '--allow', projectDir, '--allow', process.cwd()]
-  const service = new DesignService(loadConfig(allow))
+  const allowArgs = argv.includes('--allow') || argv.includes('--root') ? argv : [...argv, '--allow', projectDir, '--allow', process.cwd()]
+  const service = new DesignService(loadConfig(allowArgs))
   try {
     if (command === 'validate') {
       const result = await service.validateDesign({ project: projectDir })
@@ -147,14 +230,23 @@ const HELP = `shotluma-design-mcp ${VERSION}
 Usage:
   shotluma-design-mcp [serve] [--allow <dir>]... [--browser <exe>] [--no-image-return]
       Start the MCP server on stdio (default command).
-  shotluma-design-mcp doctor            Check Node, browser, rendering and fonts.
+  shotluma-design-mcp setup [--no-download] [--skip-render]
+      First-run initialisation (idempotent): config folder, workspace, browser
+      (downloads Chromium only if no Chrome/Edge/Chromium is found), self-test, fonts.
+  shotluma-design-mcp doctor            Read-only check: Node, browser, render/export self-test, fonts.
+  shotluma-design-mcp info              Version, paths and allowed directories (JSON).
+  shotluma-design-mcp allow <dir>       Persistently allow the server to use <dir>.
+  shotluma-design-mcp disallow <dir>    Remove a directory granted with allow.
+  shotluma-design-mcp allowed           List persistently allowed directories.
   shotluma-design-mcp install-browser   Download the Chromium build used by playwright-core.
   shotluma-design-mcp validate <project>
   shotluma-design-mcp render <project> [--page <id>]
   shotluma-design-mcp export <project> [--out <dir>] [--zip] [--project-copy] [--overwrite]
+  shotluma-design-mcp version           Print the version.
 
-Environment: SHOTLUMA_ALLOWED_DIRS, SHOTLUMA_BROWSER_PATH, SHOTLUMA_DISABLE_IMAGE_RETURN=1,
-SHOTLUMA_LOG_LEVEL, SHOTLUMA_MAX_* limits (see README).`
+Environment: SHOTLUMA_ALLOWED_DIRS, SHOTLUMA_BROWSER_PATH, SHOTLUMA_WORKSPACE, SHOTLUMA_CONFIG_DIR,
+SHOTLUMA_DISABLE_IMAGE_RETURN=1, SHOTLUMA_NO_DEFAULT_WORKSPACE=1, SHOTLUMA_LOG_LEVEL,
+SHOTLUMA_MAX_* limits (see README).`
 
 async function main() {
   const argv = process.argv.slice(2)
@@ -162,12 +254,18 @@ async function main() {
   const rest = command === 'serve' && argv[0] !== 'serve' ? argv : argv.slice(1)
   switch (command) {
     case 'serve': return serve(rest)
+    case 'setup': return setup(rest)
     case 'doctor': return doctor(rest)
+    case 'info': return out(serverInfo(userConfig(rest)))
+    case 'allow': return allow(rest, true)
+    case 'disallow': return allow(rest, false)
+    case 'allowed': return out({ allowedDirs: readUserConfig().allowedDirs, defaultWorkspace: appDirs().workspace })
     case 'install-browser': return installBrowser()
     case 'validate':
     case 'render':
     case 'export': return oneShot(command, rest)
     case 'version':
+    case '-v':
     case '--version': return out(VERSION)
     default: return out(HELP)
   }

@@ -55,7 +55,7 @@ describe('MCP stdio server', () => {
     expect(session.client.getInstructions()).toContain('protected')
     const tools = await session.client.listTools()
     expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
-      'apply_operations', 'create_project', 'export_design', 'generate_layout', 'import_assets',
+      'apply_operations', 'create_project', 'export_design', 'generate_layout', 'get_server_info', 'import_assets',
       'inspect_design', 'list_layout_styles', 'open_project', 'render_preview', 'validate_design',
     ])
     for (const tool of tools.tools) expect(tool.inputSchema.type).toBe('object')
@@ -65,6 +65,14 @@ describe('MCP stdio server', () => {
     expect(JSON.stringify(guide)).toContain('Series consistency')
     const prompts = await session.client.listPrompts()
     expect(prompts.prompts.map((prompt) => prompt.name)).toContain('design_workflow')
+
+    const pkgVersion = (JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string }).version
+    expect(session.client.getServerVersion()?.version).toBe(pkgVersion)
+    const info = await call(session, 'get_server_info', {})
+    expect(info.isError).toBe(false)
+    expect(info.json['version']).toBe(pkgVersion)
+    expect(info.json['projectSchemaVersion']).toBe(1)
+    expect(info.json['browser']['found']).toBe(true)
 
     const projectDir = path.join(work, 'promo')
     const created = await call(session, 'create_project', { name: 'Promo', directory: projectDir, width: 1080, height: 1920 })
