@@ -6,3 +6,4 @@ coverage/
 tests/.out/
 examples/showcase/**/previews/
 .DS_Store
+release/

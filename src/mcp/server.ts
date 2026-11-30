@@ -1,5 +1,5 @@
 /**
- * Standard MCP server (stdio) exposing the design engine as ten generic tools,
+ * Standard MCP server (stdio) exposing the design engine as generic tools,
  * plus the design guide as a resource and a prompt. No client-specific logic.
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -10,6 +10,7 @@ import { DESIGN_GUIDELINES, OPERATIONS_REFERENCE, SERVER_INSTRUCTIONS } from '..
 import { LAYOUT_STYLES } from '../layout/layouts.js'
 import { log } from '../log.js'
 import type { DesignService } from '../service/design-service.js'
+import { serverInfo, renderSelfTest } from '../diagnostics.js'
 import { VERSION } from '../version.js'
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
@@ -178,6 +179,18 @@ export function createMcpServer(service: DesignService): McpServer {
       zipName: z.string().max(80).optional(),
     },
   }, (args) => run('export_design', () => service.exportDesign(args)))
+
+  server.registerTool('get_server_info', {
+    title: 'Server version and environment',
+    description: 'Report the running engine version, supported project schema version, Node.js and platform, allowed directories, default workspace, user config file and browser status. Read-only. With selfTest true it also runs a minimal create → import → render → PNG export check in a temporary folder (takes a few seconds, deletes its files). Use it to answer "which version is running" and during setup/troubleshooting.',
+    inputSchema: {
+      selfTest: z.boolean().optional().describe('Also run the minimal render/export self-test (default false).'),
+    },
+    annotations: { readOnlyHint: true },
+  }, (args) => run('get_server_info', async () => ({
+    ...serverInfo(service.config, service.guard.allowedRoots),
+    ...(args.selfTest ? { selfTest: await renderSelfTest(service.config) } : {}),
+  })))
 
   server.registerResource('guidelines', 'shotluma://guidelines', { title: 'Design guide', description: 'Composition, copy, typography, series consistency and protection rules.', mimeType: 'text/markdown' },
     async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: DESIGN_GUIDELINES }] }))

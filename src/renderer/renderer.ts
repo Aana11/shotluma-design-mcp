@@ -38,7 +38,8 @@ export type LayerMeasure = {
 export type FontReport = {
   layerId: string
   requested: string[]
-  used: { family: string; glyphs: number; custom: boolean }[]
+  /** family is the name the platform reports (may be localized, e.g. "蘋方-簡" on macOS). */
+  used: { family: string; postScriptName?: string; glyphs: number; custom: boolean }[]
   status: 'ok' | 'partial-fallback' | 'fallback' | 'missing' | 'generic' | 'no-text'
 }
 
@@ -69,6 +70,8 @@ export type RenderRequest = {
 }
 
 const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math'])
+/** Weight/style words a platform may append to a family name (letters/digits only, lowercase). */
+const STYLE_SUFFIX = /^(?:(?:ultra|extra|semi|demi)?(?:thin|hairline|light|regular|normal|book|medium|bold|heavy|black)|italic|oblique|roman|w\d)*$/
 
 type CdpFont = { familyName: string; postScriptName?: string; isCustomFont: boolean; glyphCount: number }
 
@@ -268,6 +271,43 @@ const MEASURE_SCRIPT = `(() => {
   return out;
 })()`
 
+const alnum = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+
+/**
+ * Localized family names that platforms report for common CJK system fonts (macOS reports
+ * them in the system language). Used when Chromium gives no PostScript name.
+ */
+export const LOCALIZED_FAMILIES: Record<string, string> = {
+  '苹方-简': 'PingFang SC', '蘋方-簡': 'PingFang SC',
+  '苹方-繁': 'PingFang TC', '蘋方-繁': 'PingFang TC',
+  '苹方-港': 'PingFang HK', '蘋方-港': 'PingFang HK',
+  'ヒラギノ角ゴシック': 'Hiragino Sans',
+  'ヒラギノ明朝 ProN': 'Hiragino Mincho ProN',
+  '冬青黑体简体中文': 'Hiragino Sans GB', '冬青黑體簡體中文': 'Hiragino Sans GB',
+  '黑体-简': 'Heiti SC', '黑體-簡': 'Heiti SC',
+  '宋体-简': 'Songti SC', '宋體-簡': 'Songti SC',
+  '微软雅黑': 'Microsoft YaHei', '微軟雅黑': 'Microsoft YaHei',
+  '微软正黑体': 'Microsoft JhengHei', '微軟正黑體': 'Microsoft JhengHei',
+  '宋体': 'SimSun', '黑体': 'SimHei',
+  '游ゴシック': 'Yu Gothic', 'メイリオ': 'Meiryo',
+  '애플 SD 산돌고딕 Neo': 'Apple SD Gothic Neo', '맑은 고딕': 'Malgun Gothic',
+}
+
+/**
+ * True when a font name reported by Chromium is the requested CSS family. Platforms
+ * report faces differently: "PingFang SC" may come back as "PingFangSC-Semibold"
+ * (macOS, PostScript-style) and "Segoe UI" as "Segoe UI Semibold". Only a weight/style
+ * suffix may follow the family, so "Arial" does not match "Arial Rounded MT".
+ */
+export function fontNameMatches(reported: string, requested: string): boolean {
+  const a = (LOCALIZED_FAMILIES[reported.normalize('NFC')] ?? reported).toLowerCase()
+  const b = requested.toLowerCase()
+  if (a === b || a.startsWith(`${b} `)) return true
+  const na = alnum(a)
+  const nb = alnum(b)
+  return nb.length >= 3 && na.startsWith(nb) && STYLE_SUFFIX.test(na.slice(nb.length))
+}
+
 /** Asks Chromium which platform fonts actually rendered each text layer (detects silent fallback). */
 async function checkFonts(context: BrowserContext, tab: import('playwright-core').Page, page: Page, registered: Set<string>): Promise<FontReport[]> {
   const texts: { layerId: string; families: string[]; highlightFamilies: string[] }[] = []
@@ -292,13 +332,13 @@ async function checkFonts(context: BrowserContext, tab: import('playwright-core'
     const { root } = await session.send('DOM.getDocument', { depth: -1 })
     const reports: FontReport[] = []
     for (const text of texts) {
-      const used = new Map<string, { family: string; glyphs: number; custom: boolean }>()
+      const used = new Map<string, FontReport['used'][number]>()
       const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: `[data-layer-id="${text.layerId}"] .T, [data-layer-id="${text.layerId}"] .T span` })
       for (const nodeId of nodeIds) {
         const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId }) as { fonts: CdpFont[] }
         for (const font of fonts) {
           const key = `${font.familyName}|${font.isCustomFont}`
-          const entry = used.get(key) ?? { family: font.familyName, glyphs: 0, custom: font.isCustomFont }
+          const entry = used.get(key) ?? { family: font.familyName, ...(font.postScriptName ? { postScriptName: font.postScriptName } : {}), glyphs: 0, custom: font.isCustomFont }
           entry.glyphs += font.glyphCount
           used.set(key, entry)
         }
@@ -306,11 +346,9 @@ async function checkFonts(context: BrowserContext, tab: import('playwright-core'
       const requested = [...text.families, ...text.highlightFamilies]
       const named = text.families.filter((family) => !GENERIC.has(family.toLowerCase()))
       const usedList = [...used.values()].sort((a, b) => b.glyphs - a.glyphs)
-      const sameName = (font: { family: string }, family: string) => {
-        const a = font.family.toLowerCase()
-        const b = family.toLowerCase()
-        return a === b || a.startsWith(`${b} `) || a.replace(/\s+/g, '') === b.replace(/\s+/g, '')
-      }
+      // The PostScript name is never localized, so it identifies the face where the family name is "蘋方-簡".
+      const sameName = (font: { family: string; postScriptName?: string }, family: string) =>
+        fontNameMatches(font.family, family) || (font.postScriptName !== undefined && fontNameMatches(font.postScriptName, family))
       // Imported fonts are registered under the user's family name, which may differ from the file's internal name.
       const matches = (family: string) => usedList.some((font) => sameName(font, family) || (font.custom && registered.has(family.toLowerCase())))
       let status: FontReport['status']

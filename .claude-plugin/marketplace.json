@@ -1,0 +1,31 @@
+{
+  "name": "shotluma",
+  "owner": {
+    "name": "Aana11",
+    "url": "https://github.com/Aana11"
+  },
+  "metadata": {
+    "description": "ShotLuma: local, model-agnostic design engine plugins."
+  },
+  "plugins": [
+    {
+      "name": "shotluma-design",
+      "source": "./plugins/shotluma-design",
+      "description": "Compose screenshots into designs and export pixel-exact PNGs, locally (Node.js 20.10+ and Chromium/Chrome/Edge required).",
+      "version": "0.2.0",
+      "author": {
+        "name": "Aana11"
+      },
+      "homepage": "https://github.com/Aana11/shotluma-design-mcp",
+      "repository": "https://github.com/Aana11/shotluma-design-mcp",
+      "license": "MIT",
+      "category": "design",
+      "keywords": [
+        "design",
+        "screenshots",
+        "mcp",
+        "local"
+      ]
+    }
+  ]
+}

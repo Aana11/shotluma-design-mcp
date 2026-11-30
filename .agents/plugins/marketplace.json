@@ -1,0 +1,20 @@
+{
+  "name": "shotluma",
+  "interface": {
+    "displayName": "ShotLuma"
+  },
+  "plugins": [
+    {
+      "name": "shotluma-design",
+      "source": {
+        "source": "local",
+        "path": "./plugins/shotluma-design"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Design"
+    }
+  ]
+}

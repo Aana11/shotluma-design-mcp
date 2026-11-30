@@ -1,0 +1,157 @@
+name: Release
+
+# Pushing a tag vX.Y.Z (stable) or vX.Y.Z-beta.N (pre-release) publishes:
+#   npm shotluma-design-mcp (dist-tag latest / beta, with provenance),
+#   a GitHub Release (npm tarball, plugin zip, SHA256SUMS, notes from CHANGELOG),
+#   and moves the marketplace channel branch (stable / beta) to the tagged commit
+#   only after the npm version is confirmed installable.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Version consistency
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      npm_tag: ${{ steps.meta.outputs.npm_tag }}
+      channel: ${{ steps.meta.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tag matches package.json, plugins, marketplace and CHANGELOG
+        run: node scripts/version-sync.mjs --check --tag "${GITHUB_REF_NAME}"
+      - name: Tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::Tag $GITHUB_REF_NAME is not on main"; exit 1; }
+      - id: meta
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"; echo "npm_tag=beta" >> "$GITHUB_OUTPUT"; echo "channel=beta" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"; echo "npm_tag=latest" >> "$GITHUB_OUTPUT"; echo "channel=stable" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    name: Full test suite
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish
+    needs: [verify, test]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write   # GitHub Release + channel branch
+      id-token: write   # npm trusted publishing / provenance
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      NPM_TAG: ${{ needs.verify.outputs.npm_tag }}
+      CHANNEL: ${{ needs.verify.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: npm with trusted publishing support
+        run: npm install -g npm@11
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium
+
+      - name: Build artifacts
+        run: |
+          mkdir -p release
+          name=$(node -p "require('./package.json').name")
+          if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+            # Already published (e.g. a manual first release): attach the exact npm tarball,
+            # so SHA256SUMS matches what users install, instead of a rebuild.
+            npm pack "$name@$VERSION" --pack-destination release
+          else
+            npm pack --pack-destination release
+          fi
+          tarball="release/$(ls release | grep '\.tgz$')"
+          node scripts/check-package.mjs --tarball "$tarball"
+          (cd plugins && zip -qr "../release/shotluma-design-plugin-${VERSION}.zip" shotluma-design)
+          (cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Publish to npm
+        env:
+          # Optional: only needed until trusted publishing is configured on npmjs.com.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          name=$(node -p "require('./package.json').name")
+          if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+            echo "$name@$VERSION is already on npm; skipping publish."
+          else
+            npm publish release/*.tgz --access public --provenance --tag "$NPM_TAG"
+          fi
+
+      - name: Wait until the version is installable
+        run: |
+          name=$(node -p "require('./package.json').name")
+          for i in $(seq 1 30); do
+            if npm view "$name@$VERSION" version >/dev/null 2>&1; then break; fi
+            echo "waiting for registry ($i)"; sleep 10
+          done
+          dir=$(mktemp -d) && cd "$dir"
+          got=$(npx -y "$name@$VERSION" --version)
+          test "$got" = "$VERSION" || { echo "::error::npx $name@$VERSION reported $got"; exit 1; }
+          echo "npx $name@$VERSION OK"
+
+      - name: Release notes from CHANGELOG
+        run: |
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { on=1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > release/NOTES.md
+          {
+            echo
+            echo "### Install / update"
+            echo "- Codex: \`codex plugin marketplace add Aana11/shotluma-design-mcp --ref ${CHANNEL}\`, then install **ShotLuma Design** from the plugin directory."
+            echo "- Claude Code: \`/plugin marketplace add https://github.com/Aana11/shotluma-design-mcp.git#${CHANNEL}\`, then \`/plugin install shotluma-design@shotluma\`."
+            echo "- Standalone MCP: \`npx -y shotluma-design-mcp@${VERSION}\`"
+            echo
+            echo "Verify downloads with \`sha256sum -c SHA256SUMS\`."
+          } >> release/NOTES.md
+          cat release/NOTES.md
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          [ "${{ needs.verify.outputs.prerelease }}" = "true" ] && flags="--prerelease"
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            && gh release upload "$GITHUB_REF_NAME" release/*.tgz release/*.zip release/SHA256SUMS --clobber \
+            || gh release create "$GITHUB_REF_NAME" release/*.tgz release/*.zip release/SHA256SUMS \
+                 --title "ShotLuma Design $GITHUB_REF_NAME" --notes-file release/NOTES.md $flags
+
+      - name: Move marketplace channel branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Fast-forward only: a non-fast-forward means someone moved the channel by hand
+          # (e.g. a rollback); resolve that deliberately instead of overwriting it.
+          git push origin "${GITHUB_SHA}:refs/heads/${CHANNEL}"
+          if [ "$CHANNEL" = "stable" ]; then
+            git push origin "${GITHUB_SHA}:refs/heads/beta" || echo "::warning::beta branch not fast-forwarded to $GITHUB_REF_NAME"
+          fi

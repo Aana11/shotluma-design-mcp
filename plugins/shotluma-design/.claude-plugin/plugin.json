@@ -1,0 +1,22 @@
+{
+  "name": "shotluma-design",
+  "version": "0.2.0",
+  "description": "Local design engine for screenshots and marketing images: layered projects, original screenshots in device frames (never redrawn), local headless rendering, validation and exact-size PNG/ZIP export. Requires Node.js 20.10+ and a local Chromium/Chrome/Edge.",
+  "author": {
+    "name": "Aana11",
+    "url": "https://github.com/Aana11"
+  },
+  "homepage": "https://github.com/Aana11/shotluma-design-mcp",
+  "repository": "https://github.com/Aana11/shotluma-design-mcp",
+  "license": "MIT",
+  "keywords": [
+    "design",
+    "screenshots",
+    "mockup",
+    "app-store",
+    "marketing",
+    "mcp",
+    "local",
+    "renderer"
+  ]
+}

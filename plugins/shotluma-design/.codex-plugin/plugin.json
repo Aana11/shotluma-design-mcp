@@ -1,0 +1,46 @@
+{
+  "name": "shotluma-design",
+  "version": "0.2.0",
+  "description": "Local design engine for screenshots and marketing images: create layered design projects, place original screenshots in device frames without redrawing them, render with a local headless browser, validate and export exact-size PNG/ZIP. Runs entirely on your machine (requires Node.js 20.10+ and a local Chromium/Chrome/Edge).",
+  "author": {
+    "name": "Aana11",
+    "url": "https://github.com/Aana11"
+  },
+  "homepage": "https://github.com/Aana11/shotluma-design-mcp",
+  "repository": "https://github.com/Aana11/shotluma-design-mcp",
+  "license": "MIT",
+  "keywords": [
+    "design",
+    "screenshots",
+    "mockup",
+    "app-store",
+    "marketing",
+    "mcp",
+    "local",
+    "renderer"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "ShotLuma Design",
+    "shortDescription": "Compose screenshots into designs and export pixel-exact PNGs, locally",
+    "longDescription": "ShotLuma Design gives the assistant a local design engine: it creates editable design projects, imports your screenshots and logos byte-for-byte, lays them out in device frames with text and shapes, renders previews in a local headless browser, checks text overflow, contrast and screenshot fidelity, and exports exact-size PNG/ZIP plus a re-editable project. Screenshots are never redrawn or re-generated. Requires local execution: Node.js 20.10+ and a Chromium-based browser (setup can download Chromium once). No account, API key or cloud service.",
+    "developerName": "Aana11",
+    "category": "Design",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/Aana11/shotluma-design-mcp",
+    "supportURL": "https://github.com/Aana11/shotluma-design-mcp/issues",
+    "defaultPrompt": [
+      "Turn the screenshots in ./screens into three 1290x2796 App Store images",
+      "Set up ShotLuma Design and run a test render"
+    ],
+    "brandColor": "#E8506A",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/logo.png",
+    "screenshots": []
+  }
+}
