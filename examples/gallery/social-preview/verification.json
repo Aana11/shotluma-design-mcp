@@ -1,0 +1,127 @@
+{
+  "engine": "0.3.0",
+  "platform": "win32 x64",
+  "generatedAt": "2026-11-30T15:17:29.774Z",
+  "sources": [
+    {
+      "file": "fanji/discover.png",
+      "assetId": "as_xcsd97bf",
+      "bytes": 2010837,
+      "sha256": "8d9ee97971811fbd93f96bccaf2f02b7be6addc8c981342341136166df5cc040",
+      "projectCopyIdentical": true
+    },
+    {
+      "file": "fanji/schedule-timeline.png",
+      "assetId": "as_lv4z3fx5",
+      "bytes": 840317,
+      "sha256": "c5da1d167384c4b76f97c8d59dc7b0b23408f7d58c358315e754c5729af9ccbf",
+      "projectCopyIdentical": true
+    },
+    {
+      "file": "fanji/awards-2025.png",
+      "assetId": "as_pa6rolwx",
+      "bytes": 1983325,
+      "sha256": "ed26e017ad5bf46fec7e30a34325d7f566db92acb8f1f3cf22d64ef13d0fbbcf",
+      "projectCopyIdentical": true
+    }
+  ],
+  "grants": [],
+  "placements": [
+    {
+      "pageId": "pg_qp5pztcm",
+      "layerId": "p1",
+      "displayScale": 0.14,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    },
+    {
+      "pageId": "pg_qp5pztcm",
+      "layerId": "p2",
+      "displayScale": 0.14,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    },
+    {
+      "pageId": "pg_qp5pztcm",
+      "layerId": "p3",
+      "displayScale": 0.14,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    }
+  ],
+  "fidelity": [
+    {
+      "pageId": "pg_qp5pztcm",
+      "layerId": "p1",
+      "assetId": "as_xcsd97bf",
+      "occlusion": {
+        "comparedPixels": 70200,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    },
+    {
+      "pageId": "pg_qp5pztcm",
+      "layerId": "p2",
+      "assetId": "as_lv4z3fx5",
+      "occlusion": {
+        "comparedPixels": 70200,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    },
+    {
+      "pageId": "pg_qp5pztcm",
+      "layerId": "p3",
+      "assetId": "as_pa6rolwx",
+      "occlusion": {
+        "comparedPixels": 70200,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    }
+  ],
+  "validation": {
+    "errors": 0,
+    "warnings": 0,
+    "suggestions": 0,
+    "info": 0
+  },
+  "exportReady": true,
+  "exports": [
+    {
+      "file": "01-Social-1280x640.png",
+      "width": 1280,
+      "height": 640,
+      "sha256": "f20a9f70d7c5bdecdd8163318d1e5ec4688f89d4bdee115a601b7096d724c3b4"
+    }
+  ],
+  "notes": [
+    "sources: the project assets are byte-identical copies of the source files (SHA-256 recorded).",
+    "fidelity.occlusion: every fully opaque pixel of the isolated screenshot render is identical in the final image, i.e. nothing was painted over it.",
+    "fidelity.source \"exact\": 1:1 placement, exported pixels equal the decoded source file. \"resampled\": uniform scaling, compared with a Lanczos resample by PSNR. \"skipped\" (device screens): sub-pixel frame placement, covered by the occlusion check only.",
+    "Scaled or rounded screens are resampled and may have corner pixels cut (\"rounded\"); they are not claimed to be pixel-identical to the source.",
+    "Export SHA-256 values depend on the platform fonts and Chromium build used."
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "engine": "0.3.0",
+  "platform": "win32 x64",
+  "generatedAt": "2026-11-30T15:17:26.061Z",
+  "sources": [
+    {
+      "file": "fanji/discover.png",
+      "assetId": "as_v5k3dbss",
+      "bytes": 2010837,
+      "sha256": "8d9ee97971811fbd93f96bccaf2f02b7be6addc8c981342341136166df5cc040",
+      "projectCopyIdentical": true
+    }
+  ],
+  "grants": [],
+  "placements": [
+    {
+      "pageId": "pg_dakdy83e",
+      "layerId": "shot",
+      "displayScale": 1,
+      "screenDisplay": "image",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    }
+  ],
+  "fidelity": [
+    {
+      "pageId": "pg_dakdy83e",
+      "layerId": "shot",
+      "assetId": "as_v5k3dbss",
+      "occlusion": {
+        "comparedPixels": 3759360,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "exact",
+        "comparedPixels": 3759360,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      }
+    }
+  ],
+  "validation": {
+    "errors": 0,
+    "warnings": 0,
+    "suggestions": 0,
+    "info": 0
+  },
+  "exportReady": true,
+  "exports": [
+    {
+      "file": "01-Proof-1500x3060.png",
+      "width": 1500,
+      "height": 3060,
+      "sha256": "881ae162c1b2671e30eb302ef7faafdb7319f3fbb52d76747b6bf35edb297afb"
+    }
+  ],
+  "notes": [
+    "sources: the project assets are byte-identical copies of the source files (SHA-256 recorded).",
+    "fidelity.occlusion: every fully opaque pixel of the isolated screenshot render is identical in the final image, i.e. nothing was painted over it.",
+    "fidelity.source \"exact\": 1:1 placement, exported pixels equal the decoded source file. \"resampled\": uniform scaling, compared with a Lanczos resample by PSNR. \"skipped\" (device screens): sub-pixel frame placement, covered by the occlusion check only.",
+    "Scaled or rounded screens are resampled and may have corner pixels cut (\"rounded\"); they are not claimed to be pixel-identical to the source.",
+    "Export SHA-256 values depend on the platform fonts and Chromium build used."
+  ]
+}

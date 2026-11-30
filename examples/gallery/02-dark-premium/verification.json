@@ -1,0 +1,71 @@
+{
+  "engine": "0.3.0",
+  "platform": "win32 x64",
+  "generatedAt": "2026-11-30T15:17:43.567Z",
+  "sources": [
+    {
+      "file": "fanji/awards-2025.png",
+      "assetId": "as_aejzppnc",
+      "bytes": 1983325,
+      "sha256": "ed26e017ad5bf46fec7e30a34325d7f566db92acb8f1f3cf22d64ef13d0fbbcf",
+      "projectCopyIdentical": true
+    }
+  ],
+  "grants": [
+    {
+      "asset": "awards",
+      "effect": "cornerRadius",
+      "authorization": "User: \"Real device rounded screen corners are fine.\""
+    }
+  ],
+  "placements": [
+    {
+      "pageId": "pg_f8b0muxw",
+      "layerId": "phone",
+      "displayScale": 0.65,
+      "screenDisplay": "rounded",
+      "screenCornerRadius": 116.64,
+      "rotation": 0
+    }
+  ],
+  "fidelity": [
+    {
+      "pageId": "pg_f8b0muxw",
+      "layerId": "phone",
+      "assetId": "as_aejzppnc",
+      "occlusion": {
+        "comparedPixels": 1598304,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    }
+  ],
+  "validation": {
+    "errors": 0,
+    "warnings": 0,
+    "suggestions": 0,
+    "info": 1
+  },
+  "exportReady": true,
+  "exports": [
+    {
+      "file": "01-年鉴-1290x2796.png",
+      "width": 1290,
+      "height": 2796,
+      "sha256": "8ff0055e2b9d70be2cdd87ecc4ec376ab3d4a87c53e847f3638d0f7e352cc89b"
+    }
+  ],
+  "notes": [
+    "sources: the project assets are byte-identical copies of the source files (SHA-256 recorded).",
+    "fidelity.occlusion: every fully opaque pixel of the isolated screenshot render is identical in the final image, i.e. nothing was painted over it.",
+    "fidelity.source \"exact\": 1:1 placement, exported pixels equal the decoded source file. \"resampled\": uniform scaling, compared with a Lanczos resample by PSNR. \"skipped\" (device screens): sub-pixel frame placement, covered by the occlusion check only.",
+    "Scaled or rounded screens are resampled and may have corner pixels cut (\"rounded\"); they are not claimed to be pixel-identical to the source.",
+    "Export SHA-256 values depend on the platform fonts and Chromium build used."
+  ]
+}

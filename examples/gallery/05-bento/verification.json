@@ -1,0 +1,96 @@
+{
+  "engine": "0.3.0",
+  "platform": "win32 x64",
+  "generatedAt": "2026-11-30T15:17:01.734Z",
+  "sources": [
+    {
+      "file": "fanji/season-index.png",
+      "assetId": "as_7g4br5e6",
+      "bytes": 1434644,
+      "sha256": "418e75a89af4a39b8f4b46019c77653d88ed3a9652498410b93c3617969085bc",
+      "projectCopyIdentical": true
+    },
+    {
+      "file": "fanji/for-you.png",
+      "assetId": "as_yt1zrnqh",
+      "bytes": 1393091,
+      "sha256": "e91d21f01013aa08b5329d0ecd41476c62da90e9f2cf170024d04f51ec87cff5",
+      "projectCopyIdentical": true
+    }
+  ],
+  "grants": [],
+  "placements": [
+    {
+      "pageId": "pg_ji1p8xbd",
+      "layerId": "phone-a",
+      "displayScale": 0.26,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    },
+    {
+      "pageId": "pg_ji1p8xbd",
+      "layerId": "phone-c",
+      "displayScale": 0.26,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    }
+  ],
+  "fidelity": [
+    {
+      "pageId": "pg_ji1p8xbd",
+      "layerId": "phone-a",
+      "assetId": "as_7g4br5e6",
+      "occlusion": {
+        "comparedPixels": 255248,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    },
+    {
+      "pageId": "pg_ji1p8xbd",
+      "layerId": "phone-c",
+      "assetId": "as_yt1zrnqh",
+      "occlusion": {
+        "comparedPixels": 255248,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    }
+  ],
+  "validation": {
+    "errors": 0,
+    "warnings": 0,
+    "suggestions": 0,
+    "info": 0
+  },
+  "exportReady": true,
+  "exports": [
+    {
+      "file": "01-Bento-1920x1080.png",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "c6fcf42916350e18d531699622dc2ed68cb6924d1192c17aa04031512dadb578"
+    }
+  ],
+  "notes": [
+    "sources: the project assets are byte-identical copies of the source files (SHA-256 recorded).",
+    "fidelity.occlusion: every fully opaque pixel of the isolated screenshot render is identical in the final image, i.e. nothing was painted over it.",
+    "fidelity.source \"exact\": 1:1 placement, exported pixels equal the decoded source file. \"resampled\": uniform scaling, compared with a Lanczos resample by PSNR. \"skipped\" (device screens): sub-pixel frame placement, covered by the occlusion check only.",
+    "Scaled or rounded screens are resampled and may have corner pixels cut (\"rounded\"); they are not claimed to be pixel-identical to the source.",
+    "Export SHA-256 values depend on the platform fonts and Chromium build used."
+  ]
+}
