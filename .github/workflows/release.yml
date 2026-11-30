@@ -8,6 +8,15 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # Finish an interrupted release for an existing tag (every step is idempotent:
+  # npm is skipped when the version exists, the GitHub Release is updated, the MCP
+  # Registry step skips a listed version, the channel only fast-forwards).
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag, e.g. v0.3.0'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -15,6 +24,9 @@ permissions:
 concurrency:
   group: release
   cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   verify:
@@ -25,21 +37,26 @@ jobs:
       prerelease: ${{ steps.meta.outputs.prerelease }}
       npm_tag: ${{ steps.meta.outputs.npm_tag }}
       channel: ${{ steps.meta.outputs.channel }}
+      sha: ${{ steps.meta.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Tag matches package.json, plugins, marketplace and CHANGELOG
-        run: node scripts/version-sync.mjs --check --tag "${GITHUB_REF_NAME}"
+        run: node scripts/version-sync.mjs --check --tag "${TAG}"
       - name: Tagged commit is on main
         run: |
           git fetch --no-tags origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::Tag $GITHUB_REF_NAME is not on main"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::Tag $TAG is not on main"; exit 1; }
       - id: meta
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           if [[ "$version" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"; echo "npm_tag=beta" >> "$GITHUB_OUTPUT"; echo "channel=beta" >> "$GITHUB_OUTPUT"
           else
@@ -63,9 +80,11 @@ jobs:
       VERSION: ${{ needs.verify.outputs.version }}
       NPM_TAG: ${{ needs.verify.outputs.npm_tag }}
       CHANNEL: ${{ needs.verify.outputs.channel }}
+      TAG_SHA: ${{ needs.verify.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/${{ env.TAG }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -84,6 +103,8 @@ jobs:
             # Already published (e.g. a manual first release): attach the exact npm tarball,
             # so SHA256SUMS matches what users install, instead of a rebuild.
             npm pack "$name@$VERSION" --pack-destination release
+            # Older check-package.mjs versions list files from the working tree: build it.
+            npm run build
           else
             npm pack --pack-destination release
           fi
@@ -113,8 +134,15 @@ jobs:
             echo "waiting for registry ($i)"; sleep 10
           done
           dir=$(mktemp -d) && cd "$dir"
-          got=$(npx -y "$name@$VERSION" --version)
-          test "$got" = "$VERSION" || { echo "::error::npx $name@$VERSION reported $got"; exit 1; }
+          # `npm view` can see a new version before every registry/CDN node serves it to installs
+          # (0.3.0 hit ETARGET here once), so retry the real install for a few minutes.
+          got=""
+          for i in $(seq 1 12); do
+            got=$(npx -y "$name@$VERSION" --version 2>/dev/null || true)
+            if [ "$got" = "$VERSION" ]; then break; fi
+            echo "install not available yet ($i)"; sleep 15
+          done
+          test "$got" = "$VERSION" || { echo "::error::npx $name@$VERSION reported '$got'"; exit 1; }
           echo "npx $name@$VERSION OK"
 
       - name: Publish to the official MCP Registry
@@ -156,10 +184,10 @@ jobs:
         run: |
           flags=""
           [ "${{ needs.verify.outputs.prerelease }}" = "true" ] && flags="--prerelease"
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            && gh release upload "$GITHUB_REF_NAME" release/*.tgz release/*.zip release/SHA256SUMS --clobber \
-            || gh release create "$GITHUB_REF_NAME" release/*.tgz release/*.zip release/SHA256SUMS \
-                 --title "ShotLuma Design $GITHUB_REF_NAME" --notes-file release/NOTES.md $flags
+          gh release view "$TAG" >/dev/null 2>&1 \
+            && gh release upload "$TAG" release/*.tgz release/*.zip release/SHA256SUMS --clobber \
+            || gh release create "$TAG" release/*.tgz release/*.zip release/SHA256SUMS \
+                 --title "ShotLuma Design $TAG" --notes-file release/NOTES.md $flags
 
       - name: Move marketplace channel branch
         run: |
@@ -167,7 +195,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Fast-forward only: a non-fast-forward means someone moved the channel by hand
           # (e.g. a rollback); resolve that deliberately instead of overwriting it.
-          git push origin "${GITHUB_SHA}:refs/heads/${CHANNEL}"
+          git push origin "${TAG_SHA}:refs/heads/${CHANNEL}"
           if [ "$CHANNEL" = "stable" ]; then
-            git push origin "${GITHUB_SHA}:refs/heads/beta" || echo "::warning::beta branch not fast-forwarded to $GITHUB_REF_NAME"
+            git push origin "${TAG_SHA}:refs/heads/beta" || echo "::warning::beta branch not fast-forwarded to $TAG"
           fi
