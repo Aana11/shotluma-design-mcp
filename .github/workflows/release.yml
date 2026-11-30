@@ -113,8 +113,15 @@ jobs:
             echo "waiting for registry ($i)"; sleep 10
           done
           dir=$(mktemp -d) && cd "$dir"
-          got=$(npx -y "$name@$VERSION" --version)
-          test "$got" = "$VERSION" || { echo "::error::npx $name@$VERSION reported $got"; exit 1; }
+          # `npm view` can see a new version before every registry/CDN node serves it to installs
+          # (0.3.0 hit ETARGET here once), so retry the real install for a few minutes.
+          got=""
+          for i in $(seq 1 12); do
+            got=$(npx -y "$name@$VERSION" --version 2>/dev/null || true)
+            if [ "$got" = "$VERSION" ]; then break; fi
+            echo "install not available yet ($i)"; sleep 15
+          done
+          test "$got" = "$VERSION" || { echo "::error::npx $name@$VERSION reported '$got'"; exit 1; }
           echo "npx $name@$VERSION OK"
 
       - name: Publish to the official MCP Registry
