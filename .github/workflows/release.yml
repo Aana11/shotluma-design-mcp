@@ -101,7 +101,8 @@ jobs:
           if npm view "$name@$VERSION" version >/dev/null 2>&1; then
             echo "$name@$VERSION is already on npm; skipping publish."
           else
-            npm publish release/*.tgz --access public --provenance --tag "$NPM_TAG"
+            # "./" is required: a bare "release/x.tgz" is read as GitHub shorthand owner/repo.
+            npm publish ./release/*.tgz --access public --provenance --tag "$NPM_TAG"
           fi
 
       - name: Wait until the version is installable
