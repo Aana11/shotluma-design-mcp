@@ -8,7 +8,7 @@
  */
 import {
   deviceGeometryFor, imageContentRect, sourceAspect, layerSize,
-  type AssetLookup, type Rect,
+  type AssetLookup, type Corners, type Rect,
 } from '../engine/geometry.js'
 import { cornerRadiusCap, isProtected } from '../engine/protection.js'
 import type {
@@ -27,6 +27,9 @@ export type HtmlOptions = {
 }
 
 const px = (value: number) => `${Math.round(value * 1000) / 1000}px`
+
+/** CSS border-radius for [top-left, top-right, bottom-right, bottom-left]. */
+const cornersCss = (corners: Corners) => (corners.every((value) => value === corners[0]) ? px(corners[0]) : corners.map(px).join(' '))
 
 export const escapeHtml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
@@ -113,8 +116,8 @@ function boxStyle(layer: Layer, size: { width: number; height: number }, autoHei
   ].filter(Boolean).join(';')
 }
 
-function placeholder(label: string, rect: Rect, radius: number): string {
-  return `<div class="ph" style="left:${px(rect.x)};top:${px(rect.y)};width:${px(rect.width)};height:${px(rect.height)};border-radius:${px(radius)}"><span>${escapeHtml(label)}</span></div>`
+function placeholder(label: string, rect: Rect, radius: number | string): string {
+  return `<div class="ph" style="left:${px(rect.x)};top:${px(rect.y)};width:${px(rect.width)};height:${px(rect.height)};border-radius:${typeof radius === 'number' ? px(radius) : radius}"><span>${escapeHtml(label)}</span></div>`
 }
 
 /** Clip window + full-image draw rect for an image layer (relative to the layer box). */
@@ -195,7 +198,8 @@ function deviceHtml(layer: DeviceLayer, lookup: AssetLookup, options: HtmlOption
   const g = deviceGeometryFor(layer, lookup)
   const o = layer.frameOptions
   const asset = layer.assetId ? lookup(layer.assetId) : undefined
-  const radius = g.contentRadius
+  const radius = cornersCss(g.contentCorners)
+  const bodyCorners = cornersCss(g.bodyCorners)
   const parts: string[] = []
   const body = g.body
   const unit = body.width
@@ -206,10 +210,10 @@ function deviceHtml(layer: DeviceLayer, lookup: AssetLookup, options: HtmlOption
     if (layer.shadow) shadows.push(shadowCss(layer.shadow))
     const rim = Math.max(1, unit * 0.004)
     parts.push(
-      `<div class="part" style="left:${px(body.x)};top:${px(body.y)};width:${px(body.width)};height:${px(body.height)};border-radius:${px(g.bodyRadius)};background:${o.color};`
+      `<div class="part" style="left:${px(body.x)};top:${px(body.y)};width:${px(body.width)};height:${px(body.height)};border-radius:${bodyCorners};background:${o.color};`
       + `background-image:linear-gradient(135deg, rgba(255,255,255,0.10), rgba(255,255,255,0) 40%, rgba(0,0,0,0.12));`
       + `${shadows.length > 0 ? `box-shadow:${shadows.join(',')};` : ''}"></div>`,
-      `<div class="part" style="left:${px(body.x)};top:${px(body.y)};width:${px(body.width)};height:${px(body.height)};border-radius:${px(g.bodyRadius)};box-shadow:inset 0 0 0 ${px(rim)} rgba(255,255,255,0.14)"></div>`,
+      `<div class="part" style="left:${px(body.x)};top:${px(body.y)};width:${px(body.width)};height:${px(body.height)};border-radius:${bodyCorners};box-shadow:inset 0 0 0 ${px(rim)} rgba(255,255,255,0.14)"></div>`,
     )
     if (o.buttons && (layer.frame === 'phone' || layer.frame === 'tablet')) {
       const bw = Math.max(2, unit * 0.012)
@@ -224,7 +228,7 @@ function deviceHtml(layer: DeviceLayer, lookup: AssetLookup, options: HtmlOption
     if (g.toolbar) {
       const t = g.toolbar
       const chrome = o.chromeColor ?? '#2b2b2f'
-      parts.push(`<div class="part" style="left:${px(t.x)};top:${px(t.y)};width:${px(t.width)};height:${px(t.height)};background:${chrome};border-radius:${px(g.bodyRadius)} ${px(g.bodyRadius)} 0 0"></div>`)
+      parts.push(`<div class="part" style="left:${px(t.x)};top:${px(t.y)};width:${px(t.width)};height:${px(t.height)};background:${chrome};border-radius:${px(g.bodyCorners[0])} ${px(g.bodyCorners[1])} 0 0"></div>`)
       const dot = t.height * 0.24
       ;['#ff5f57', '#febc2e', '#28c840'].forEach((color, index) => {
         parts.push(`<div class="part" style="left:${px(t.x + t.height * 0.45 + index * dot * 1.6)};top:${px(t.y + (t.height - dot) / 2)};width:${px(dot)};height:${px(dot)};border-radius:50%;background:${color}"></div>`)
@@ -244,23 +248,25 @@ function deviceHtml(layer: DeviceLayer, lookup: AssetLookup, options: HtmlOption
       parts.push(`<div class="part" style="left:${px(b.x + b.width * 0.42)};top:${px(b.y)};width:${px(b.width * 0.16)};height:${px(b.height * 0.32)};border-radius:0 0 ${px(b.height * 0.3)} ${px(b.height * 0.3)};background:${darken(o.color)}"></div>`)
     }
   } else if (layer.shadow) {
-    parts.push(`<div class="part" style="left:${px(g.display.x)};top:${px(g.display.y)};width:${px(g.display.width)};height:${px(g.display.height)};border-radius:${px(g.displayRadius)};box-shadow:${shadowCss(layer.shadow)}"></div>`)
+    parts.push(`<div class="part" style="left:${px(g.display.x)};top:${px(g.display.y)};width:${px(g.display.width)};height:${px(g.display.height)};border-radius:${cornersCss(g.displayCorners)};box-shadow:${shadowCss(layer.shadow)}"></div>`)
   }
-  // Rounded display. In inset mode the screenshot sits fully inside it; the thin band
-  // around it (screenColor) keeps realistic rounded corners without cutting any pixel.
+  // Display. preserve (inset): rounded display with the screenshot fully inside it; the thin band
+  // around it keeps realistic rounded corners without cutting any pixel. rounded (clip) / rectangle
+  // (square): the screenshot fills the display; with a screenshot present the display paints nothing
+  // of its own, so anti-aliased rounded corners blend with the body/canvas instead of a dark fringe.
   const d = g.display
-  const toolbarFrame = layer.frame === 'browser' || layer.frame === 'window'
-  const displayCorners = toolbarFrame ? `0 0 ${px(g.bodyRadius)} ${px(g.bodyRadius)}` : px(g.displayRadius)
-  parts.push(`<div class="part" style="left:${px(d.x)};top:${px(d.y)};width:${px(d.width)};height:${px(d.height)};border-radius:${displayCorners};overflow:hidden;background:${o.screenColor ?? '#0b0b0c'}">${o.screenColor ? '' : edgeBand(asset, g)}</div>`)
+  const filled = Boolean(asset) && g.cornerMode !== 'inset'
+  const displayFill = o.screenColor ?? (filled ? 'transparent' : '#0b0b0c')
+  parts.push(`<div class="part" style="left:${px(d.x)};top:${px(d.y)};width:${px(d.width)};height:${px(d.height)};border-radius:${cornersCss(g.displayCorners)};overflow:hidden;background:${displayFill}">${o.screenColor ? '' : edgeBand(asset, g)}</div>`)
   const s = g.screen
-  const screenStyle = `left:${px(s.x)};top:${px(s.y)};width:${px(s.width)};height:${px(s.height)};border-radius:${px(radius)};background:${o.screenColor ?? '#0b0b0c'}`
+  const screenStyle = `left:${px(s.x)};top:${px(s.y)};width:${px(s.width)};height:${px(s.height)};border-radius:${radius};background:${displayFill}`
   if (!asset) {
     parts.push(`<div class="clip" style="${screenStyle}"><div class="ph" style="inset:0;width:auto;height:auto"><span>screen (no asset)</span></div></div>`)
   } else if (options.mode === 'layout' && isProtected(asset)) {
     parts.push(placeholder(`${asset.purpose} ${asset.id} ${asset.width}×${asset.height}`, s, radius))
   } else {
     parts.push(
-      `<div class="clip" style="${screenStyle}"><div class="clipin" style="border-radius:${px(radius)}">`
+      `<div class="clip" style="${screenStyle}"><div class="clipin" style="border-radius:${radius}">`
       + `<img alt="" data-protected-content="${isProtected(asset) ? layer.id : ''}" src="${RENDER_ORIGIN}/asset/${asset.id}" style="left:0;top:0;width:100%;height:100%">`
       + '</div></div>',
     )

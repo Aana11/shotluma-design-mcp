@@ -8,7 +8,9 @@
 
 export const SERVER_INSTRUCTIONS = `shotluma-design-mcp is a local design engine. You make every design decision (concept, palette, typography, copy, composition); the server stores the editable project, renders it deterministically in a local headless browser, measures it, validates it and exports exact-size PNG/ZIP.
 
-Workflow: create_project or open_project → import_assets → (optional) list_layout_styles / generate_layout → apply_operations → render_preview → inspect_design / validate_design → fix with apply_operations → export_design.
+Workflow: create_project (new) or open_project (existing; find earlier work with list_projects) → import_assets → agree a visual direction (list_visual_styles; skip the questions if the user already chose a style or asked to generate directly) → save it with apply_operations → set_visual_system → (optional) list_layout_styles / generate_layout → apply_operations → render_preview → inspect_design / validate_design → fix with apply_operations → export_design.
+
+Visual direction: when the user has not specified a style, recommend 2–3 fitting directions in plain text (name, look, why), and let them pick, mix, describe their own, share a reference, or leave it to you. Offer low-cost previews (one preview page per direction, rendered by this engine, compared with render_preview comparisonSheet) when they want to compare. Never redraw screenshots with an image generator. Reuse the saved visualSystem for every later page, edit and series.
 
 Hard rules enforced by the server (not optional):
 - Screenshots and logos are protected by default: original bytes only, uniform scaling, upright, fully on-canvas, nothing painted over them, fully opaque. Never ask the server to stretch, crop, recolor, redraw or "fix" them.
@@ -16,14 +18,20 @@ Hard rules enforced by the server (not optional):
 - All coordinates are canvas pixels of the page. Layer paint order = array order (later = on top).
 - render_preview writes PNGs to the project folder and returns measurements; it returns image content only when asked, and a full (unmasked) image only with the user's explicit consent, because the client may forward images to a remote model.
 
-Read the resource shotluma://guidelines (or call list_layout_styles) for the design guide.`
+Read the resource shotluma://guidelines for the design guide, list_visual_styles for the look and list_layout_styles for composition.`
 
 export const DESIGN_GUIDELINES = `# Design guide
 
 The server never picks a theme for you. Derive the visual system from the user's request, the brand file (if any) and the screenshots themselves.
 
-## 1. Commit to a concept first
-- Study the screenshots (inspect sizes/aspect ratios; look at them only if the user allows image transfer). Unless told otherwise, adapt the product's own visual language: palette, mood and shape language should feel native to the product.
+## 1. Agree a visual direction, then commit to it
+- Study the screenshots (inspect sizes/aspect ratios; look at them only if the user allows image transfer) and the brief: product and category, purpose (store listing, ad, social post, launch), audience, market/language, brand rules. Unless told otherwise, the look should feel native to the product.
+- The style library (list_visual_styles: minimal, premium, tech, playful, editorial, soft, bold) is flexible guidance, never a template: it fixes no brand palette, font or product look. Derive concrete colors and fonts from the product and brand.
+- If the user already named a style, gave a complete visual spec, or asked to generate directly: do not ask; save the system and build.
+- Otherwise recommend 2–3 directions as a short numbered list (name, one line on the look, one line on why it fits) and let the user pick one, mix them ("1 + 3"), describe their own (custom), share a reference, or say "you decide" (auto). Plain text, so any MCP client works.
+- Previews when comparing: one preview page per direction (add_page / duplicate_page with preview:{direction,label}), same canvas, screenshot and copy; truly different in at least three of background, palette temperature/contrast, type weight/case/scale, decoration, device frame + screen display, composition. Render them with render_preview {pageIds, comparisonSheet:true} and give the user the sheet path. Keep them cheap: one page each, no series yet.
+- Reference directions: extract principles (contrast, palette relationships, type character, density, composition). Never copy another product's logo, trademark, characters or distinctive artwork.
+- Save the decision with set_visual_system (status "confirmed", confirmation = the user's words): palette roles, heading/body type, background, decoration density, device frame + screenDisplay, margins, rules. Later pages, re-edits and series read it back (open_project / inspect_design) and follow it; change it only when the user asks.
 - Palette: one background treatment, one text color, one accent. Typography: one display face for headlines, one quieter face for supporting copy, one highlight treatment.
 - Assign every page a role before a layout. In a series, page 1 is the hero with the single strongest benefit; page 2 the differentiator; then one feature per page, most important first. Longer series can end on breadth (a feature wall or a multi-device overview).
 
@@ -51,31 +59,39 @@ Promotional images are advertisements, not documentation. Every page sells exact
 ## 5. Series consistency
 Across a multi-page set keep the same palette, font pairing, accent, highlight treatment, device frame style, margins and headline position system. Vary composition, not the visual language. A deliberate progression (e.g. background darkening page by page) is fine; random colors per page are not.
 
-## 6. Protected assets (enforced by the server)
+## 6. Device screen display
+Pick per device with frameOptions.screenDisplay (and keep it consistent across a series):
+- rectangle — original rectangular screenshot, square display, nothing cut. Honest and crisp; good for minimal/editorial looks and for frame "none".
+- preserve (default) — rounded display, the whole screenshot kept inside it; the thin band is filled with the screenshot's own edge colors. Nothing cut.
+- rounded — real device corners applied to the screenshot itself (a few corner pixels are cut). Closest to a real device. On protected screenshots it needs the user's cornerRadius grant (their words); without it the radius is capped to 3% and validate_design warns ROUNDED_DISPLAY_CAPPED.
+If the user has not said, preserve is the safe default; offer rounded when realism matters and ask for the grant.
+
+## 7. Protected assets (enforced by the server)
 - Screenshots/logos: position, uniform scale and stacking order only by default. The device screen takes the screenshot's own aspect ratio — never choose a frame to force a different ratio.
 - Never cover a protected screenshot with text, shapes or other devices (even partially), never let the canvas edge crop it, never fade it.
 - If the user explicitly asks for a tilted device, perspective, crop or text-over-screenshot effect, record their authorization first: {"op":"set_asset_protection","assetId":"…","grant":{"effect":"rotation","authorization":"<user's words>"}}.
 - Logos are placed as image layers (never inside device screens), at modest size with enough contrast, never recolored or redrawn.
 
-## 7. Verify, then fix
+## 8. Verify, then fix
 After composing a page: render_preview → read measurements, font report and validation summary. Fix real defects (text clipped or overflowing, text overlapping text, unreadable contrast, protected-content errors, empty zones) in one batched apply_operations, then preview again. At most two repair rounds per page, then move on.
 Thumbnail test: imagine the page at ~160 px wide. Would the headline still read and the point land in one second?
 
-## 8. Export
-export_design runs integrity checks (asset SHA-256, protected-pixel fidelity) and writes exact-size PNGs, optionally a ZIP and a re-editable project copy. It never overwrites existing files unless "overwrite" is set because the user asked for it.`
+## 9. Export
+export_design runs integrity checks (asset SHA-256, protected-pixel fidelity) and writes exact-size PNGs, optionally a ZIP and a re-editable project copy. Direction-preview pages are skipped unless named in pageIds. It never overwrites existing files unless "overwrite" is set because the user asked for it.`
 
 export const OPERATIONS_REFERENCE = `# apply_operations reference
 
 All coordinates are canvas pixels. Omitted ids are generated. Patches deep-merge (objects merge, arrays replace, null deletes).
 
-Pages: add_page {page:{id?,name?,width,height,background?},index?} · duplicate_page {pageId,newPageId?,name?} · update_page {pageId,name?,width?,height?,background?} · remove_page {pageId} · move_page {pageId,index} · set_background {pageId,background}
+Pages: add_page {page:{id?,name?,width,height,background?,preview?},index?} · duplicate_page {pageId,newPageId?,name?,preview?} · update_page {pageId,name?,width?,height?,background?,preview?} · remove_page {pageId} · move_page {pageId,index} · set_background {pageId,background} — preview:{direction,label?} marks a visual-direction preview page (skipped by export unless named; null clears it).
 Layers: add_layer {pageId,layer,parentId?,index?} · update_layer {pageId,layerId,patch} · remove_layer {pageId,layerId} · reorder_layer {pageId,layerId,position:"front"|"back"|"forward"|"backward"|index} · group_layers {pageId,layerIds,groupId?,name?} · ungroup {pageId,groupId}
 Assets/brand: replace_asset {fromAssetId,toAssetId,pageIds?} · set_asset_protection {assetId,enabled?,grant?:{effect,authorization},revoke?,authorization?} · set_brand {brand|null} · rename_project {name}
+Visual system: set_visual_system {visualSystem:{direction:"preset"|"auto"|"custom"|"reference",styles:[minimal|premium|tech|playful|editorial|soft|bold…≤3],name?,summary?,rationale?,status:"proposed"|"confirmed",confirmation?,reference?:{notes,assetIds?},palette:{role:color},typography:{heading?:{fontFamily,fontWeight?,letterSpacing(em)?,lineHeight?,textTransform?,italic?},body?,accent?,headlineScale?,subheadlineRatio?},background?:{fill?,pattern?,notes?},decoration?:{density?,shapes?,notes?},device?:{frame?,color?,screenDisplay?,shadow?,depth?},layout?:{marginRatio?,textPosition?,layoutStyles?},rules:[…]}|null} or {patch:{…}} (deep merge).
 
 Background: {type:"solid",color} | {type:"gradient",gradient:{type:"linear",angle,stops:[{color,at}]}|{type:"radial",cx,cy,stops}} | {type:"image",assetId,fit:"cover"|"contain",position:{x,y},overlay?,overlayOpacity?} | {type:"none"} (transparent). Any of them may add pattern:{kind:"dots"|"grid"|"diagonal"|"waves",color,size}.
 
 Common layer fields: id?, name?, x, y, width, rotation=0, opacity=1, visible=true, shadow?:{x,y,blur,spread,color}.
-- device: {type:"device",frame:"none"|"thin"|"phone"|"tablet"|"laptop"|"browser"|"window",assetId?,frameOptions?:{color,bezel?,cornerRadius?,screenRadius?,screenCorners:"auto"|"inset"|"clip",buttons,depth(0..1, 3D edge),chromeColor?,addressText?,screenColor?},perspective?} — default "inset" corners: rounded display, screenshot fully inside (no pixel cut), band filled with the screenshot's own edge colors; "clip" rounds the screenshot itself and needs the cornerRadius grant for more than 3% — height is derived from width and the screenshot aspect; patch only "height" to resize by height.
+- device: {type:"device",frame:"none"|"thin"|"phone"|"tablet"|"laptop"|"browser"|"window",assetId?,frameOptions?:{color,screenDisplay?:"rectangle"|"preserve"|"rounded",bezel?,cornerRadius?,screenRadius?,screenCorners:"auto"|"inset"|"clip",buttons,depth(0..1, 3D edge),chromeColor?,addressText?,screenColor?},perspective?} — screenDisplay: "rectangle" = original rectangle, square display, nothing cut; "preserve" (default) = rounded display, screenshot fully inside (no pixel cut), band filled with the screenshot's own edge colors; "rounded" = real device corners cut into the screenshot (needs the cornerRadius grant on protected screenshots, else capped to 3%). screenCorners is the older low-level knob (inset = preserve; clip = frame-concentric clip). Height is derived from width and the screenshot aspect; patch only "height" to resize by height.
 - image: {type:"image",assetId,height?,fit:"contain"|"cover"|"fill",crop?,cornerRadius,border?,perspective?} — height defaults to the asset aspect.
 - text: {type:"text",text,height?,style:{fontFamily,fontSize,fontWeight,italic,color,align,verticalAlign,lineHeight,letterSpacing,textTransform,underline,stroke?,textShadow?},highlights?:[{text,color?,backgroundColor?,bold?,italic?,underline?,fontFamily?,paddingX?,paddingY?,cornerRadius?,opacity?}],box?:{fill?,padding,cornerRadius,border?}}
 - shape: {type:"shape",shape:"rect"|"ellipse"|"pill"|"triangle"|"diamond"|"star"|"burst"|"spark"|"blob"|"arch"|"ring"|"line"|"arrow"|"wave",height,fill (color or gradient),stroke?:{width,color},cornerRadius}

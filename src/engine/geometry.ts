@@ -3,7 +3,9 @@
  * Keeping device/image math here (and only here) guarantees that what the
  * validator checks is exactly what the renderer draws.
  */
-import type { Asset, DeviceLayer, ImageLayer, Layer, Page, TextLayer } from './schema.js'
+import { SCREEN_DISPLAYS, type Asset, type DeviceLayer, type ImageLayer, type Layer, type Page, type ScreenDisplay, type TextLayer } from './schema.js'
+
+export { SCREEN_DISPLAYS, type ScreenDisplay }
 
 export type Rect = { x: number; y: number; width: number; height: number }
 export type Point = { x: number; y: number }
@@ -12,20 +14,34 @@ export type Point = { x: number; y: number }
 // Device frames (program drawn, no bitmap overlays)
 // ---------------------------------------------------------------------------
 
+/** Corner radii in CSS order: top-left, top-right, bottom-right, bottom-left. */
+export type Corners = [number, number, number, number]
+
 export type DeviceGeometry = {
   width: number
   height: number
   /** Body (the part with the bezel) relative to the layer origin. */
   body: Rect
+  /** Largest body corner radius (see bodyCorners). */
   bodyRadius: number
-  /** Rounded display area (filled with screenColor) relative to the layer origin. */
+  bodyCorners: Corners
+  /** Display area (filled with screenColor) relative to the layer origin. */
   display: Rect
+  /** Largest display corner radius (see displayCorners). */
   displayRadius: number
+  displayCorners: Corners
   /** Screenshot rectangle relative to the layer origin. Its aspect equals the screenshot aspect. */
   screen: Rect
-  /** Corner radius applied to the screenshot pixels themselves (0 in inset mode: nothing is cut). */
+  /** Largest corner radius applied to the screenshot pixels themselves (0 = nothing is cut). */
   contentRadius: number
-  cornerMode: 'inset' | 'clip'
+  contentCorners: Corners
+  cornerMode: 'inset' | 'clip' | 'square'
+  /** Effective user-facing presentation. Legacy screenCorners "clip" reports "rounded". */
+  screenDisplay: ScreenDisplay
+  /** Radius the presentation asked for on the screenshot before the protection cap. */
+  requestedContentRadius: number
+  /** True when the protection policy reduced the screenshot corner radius. */
+  capped: boolean
   /** Laptop base, relative to the layer origin. */
   base?: Rect
   /** Browser/window toolbar, relative to the layer origin. */
@@ -60,25 +76,54 @@ export const CORNER_INSET = 1 - Math.SQRT1_2
 /** Default rounding allowed on a protected screenshot in clip mode without the cornerRadius grant. */
 export const DEFAULT_CORNER_RATIO = 0.03
 
+/**
+ * Real display corner radius as a fraction of the screen's shorter side, by device class.
+ * Current phones use large continuous corners (~13–14% of the short side); tablets ~2–3%;
+ * laptop lids round only the top corners slightly. Generic values, not any one device model.
+ */
+export const REAL_DISPLAY_RATIO = { phone: 0.135, tablet: 0.03, laptop: 0.012 } as const
+
+/** Fraction of the geometric limit used so a sliver of bezel stays visible at the corners. */
+const BEZEL_VISIBLE = 0.75
+
+const isPhoneAspect = (aspect: number) => aspect < 0.62 || aspect > 1 / 0.62
+
 export type CornerPolicy = {
-  /** Overrides frameOptions.screenCorners. */
+  /** Overrides frameOptions.screenCorners (low-level knob; ignored when screenDisplay is set). */
   mode?: 'inset' | 'clip'
   /** Max clip radius as a fraction of the screenshot's shorter side (Infinity = unlimited). */
   clipCapRatio?: number
 }
 
+type FrameOptions = Partial<DeviceLayer['frameOptions']>
+
+/** Effective presentation: screenDisplay wins; otherwise the legacy screenCorners knob ("clip" = legacy clip). */
+export function resolveScreenDisplay(options: FrameOptions = {}, policy: CornerPolicy = {}): ScreenDisplay | 'clip' {
+  if (options.screenDisplay) return options.screenDisplay
+  const mode = policy.mode ?? (options.screenCorners === 'clip' ? 'clip' : 'inset')
+  return mode === 'clip' ? 'clip' : 'preserve'
+}
+
+const uniform = (r: number): Corners => [r, r, r, r]
+const maxOf = (corners: Corners) => Math.max(...corners)
+
 /**
- * Program-drawn frame geometry with concentric corners (body radius = display
- * radius + bezel). Inset mode (default) draws a realistically rounded display
- * and places the screenshot just inside it, so the screenshot's square corners
- * fall within the rounded display and no pixel is cut. Clip mode rounds the
- * screenshot itself, capped by the protection policy.
+ * Program-drawn frame geometry with concentric corners.
+ *
+ * - preserve (default; screenCorners auto/inset): realistically rounded display, screenshot placed
+ *   just inside it, so its square corners fall within the rounded display and no pixel is cut.
+ * - rectangle: square display, the screenshot fills it edge to edge, nothing cut; the body keeps
+ *   rounded outer corners only as far as the bezel can hide the display's square corners.
+ * - rounded: the real-device display radius is applied to the screenshot itself (clip mechanism),
+ *   capped by the protection policy.
+ * - legacy screenCorners "clip": like rounded but with the frame's concentric radius (unchanged
+ *   from 0.2.x so existing projects render identically).
  */
 export function deviceGeometry(
   frame: DeviceLayer['frame'],
   width: number,
   screenAspect: number,
-  options: Partial<DeviceLayer['frameOptions']> = {},
+  options: FrameOptions = {},
   policy: CornerPolicy = {},
 ): DeviceGeometry {
   const spec = FRAME_SPECS[frame]
@@ -92,39 +137,90 @@ export function deviceGeometry(
   const toolbar = (spec.toolbar ?? 0) * bodyWidth
   const displayWidth = bodyWidth - 2 * side
   const outerRadius = (options.cornerRadius ?? spec.radius) * bodyWidth
-  const requested = Math.max(0, Math.min(options.screenRadius ?? (toolbarFrame ? 0 : outerRadius - side), displayWidth / 2))
-  const mode = policy.mode ?? (options.screenCorners === 'clip' ? 'clip' : 'inset')
+  const concentric = Math.max(0, Math.min(options.screenRadius ?? (toolbarFrame ? 0 : outerRadius - side), displayWidth / 2))
+  const presentation = resolveScreenDisplay(options, policy)
+  const shortSide = Math.min(displayWidth, displayWidth / aspect)
+  const cap = (policy.clipCapRatio ?? Number.POSITIVE_INFINITY) * shortSide
+  const explicitBody = options.cornerRadius !== undefined || toolbarFrame
 
   let inset = 0
-  let displayRadius = requested
-  let contentRadius = 0
-  let contentWidth = displayWidth
-  if (mode === 'inset') {
-    inset = requested * CORNER_INSET
-    contentWidth = displayWidth - 2 * inset
+  let displayCorners: Corners
+  let contentCorners: Corners = uniform(0)
+  let requested = 0
+  let cornerMode: DeviceGeometry['cornerMode']
+  let bodyCorners: Corners
+
+  if (presentation === 'preserve') {
+    cornerMode = 'inset'
+    inset = concentric * CORNER_INSET
+    displayCorners = toolbarFrame ? [0, 0, outerRadius, outerRadius] : uniform(concentric)
+    bodyCorners = uniform(explicitBody ? outerRadius : side > 0 ? concentric + side : concentric)
+  } else if (presentation === 'clip') {
+    // 0.2.x clip behaviour, kept unchanged for existing projects.
+    cornerMode = 'clip'
+    const r = Math.min(concentric, cap)
+    requested = concentric
+    displayCorners = toolbarFrame ? [0, 0, outerRadius, outerRadius] : uniform(r)
+    contentCorners = uniform(r)
+    bodyCorners = uniform(explicitBody ? outerRadius : side > 0 ? r + side : r)
+  } else if (presentation === 'rectangle') {
+    cornerMode = 'square'
+    displayCorners = uniform(0)
+    // A square display stays inside the body only while body radius ≤ bezel / (1 − 1/√2); keep some bezel visible.
+    const radius = options.cornerRadius !== undefined ? outerRadius : Math.min(outerRadius, BEZEL_VISIBLE * side / CORNER_INSET)
+    bodyCorners = toolbarFrame ? [radius, radius, 0, 0] : uniform(radius)
   } else {
-    const cap = (policy.clipCapRatio ?? Number.POSITIVE_INFINITY) * Math.min(displayWidth, displayWidth / aspect)
-    displayRadius = Math.min(requested, cap)
-    contentRadius = displayRadius
+    // rounded: real display radius on the screenshot pixels (the clip mechanism).
+    cornerMode = 'clip'
+    let real: Corners
+    if (options.screenRadius !== undefined) {
+      real = uniform(Math.min(options.screenRadius, displayWidth / 2))
+    } else if (toolbarFrame) {
+      real = [0, 0, outerRadius, outerRadius]
+    } else if (frame === 'laptop') {
+      const r = REAL_DISPLAY_RATIO.laptop * shortSide
+      real = [r, r, 0, 0]
+    } else {
+      const phoneClass = frame === 'phone' || ((frame === 'thin' || frame === 'none') && isPhoneAspect(aspect))
+      real = uniform((phoneClass ? REAL_DISPLAY_RATIO.phone : REAL_DISPLAY_RATIO.tablet) * shortSide)
+    }
+    requested = maxOf(real)
+    contentCorners = real.map((r) => Math.min(r, cap)) as Corners
+    displayCorners = contentCorners
+    const r = maxOf(contentCorners)
+    let radius: number
+    if (explicitBody) radius = outerRadius
+    else if (side <= 0) radius = r
+    else {
+      // Concentric with the real (uncapped) display, but never so round that the display pokes out.
+      radius = Math.min(Math.max(outerRadius, requested + side), r + BEZEL_VISIBLE * side / CORNER_INSET)
+    }
+    bodyCorners = uniform(radius)
   }
+
+  const contentWidth = displayWidth - 2 * inset
   const contentHeight = contentWidth / aspect
   const displayHeight = contentHeight + 2 * inset
   const bodyHeight = displayHeight + top + bottom + toolbar
   const bodyX = (width - bodyWidth) / 2
-  const bodyRadius = options.cornerRadius !== undefined || toolbarFrame
-    ? outerRadius
-    : side > 0 ? displayRadius + side : displayRadius
   const display = { x: bodyX + side, y: top + toolbar, width: displayWidth, height: displayHeight }
+  const contentRadius = maxOf(contentCorners)
   const geometry: DeviceGeometry = {
     width,
     height: bodyHeight,
     body: { x: bodyX, y: 0, width: bodyWidth, height: bodyHeight },
-    bodyRadius,
+    bodyRadius: maxOf(bodyCorners),
+    bodyCorners,
     display,
-    displayRadius,
+    displayRadius: maxOf(displayCorners),
+    displayCorners,
     screen: { x: display.x + inset, y: display.y + inset, width: contentWidth, height: contentHeight },
     contentRadius,
-    cornerMode: mode,
+    contentCorners,
+    cornerMode,
+    screenDisplay: presentation === 'clip' ? 'rounded' : presentation,
+    requestedContentRadius: requested,
+    capped: requested > contentRadius + 1e-9,
   }
   if (toolbar > 0) geometry.toolbar = { x: bodyX, y: 0, width: bodyWidth, height: toolbar }
   if (frame === 'laptop') {

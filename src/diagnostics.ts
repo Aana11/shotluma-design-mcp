@@ -125,7 +125,7 @@ export async function fontReport(config: ServerConfig): Promise<{ available: str
         style: { fontFamily: family, fontSize: 16, fontWeight: 400, italic: false, color: '#000000', align: 'left' as const, verticalAlign: 'top' as const, lineHeight: 1.2, letterSpacing: 0, textTransform: 'none' as const, underline: false },
       })),
     }
-    const project = { schemaVersion: 1 as const, id: 'fonts', name: 'fonts', createdAt: '', updatedAt: '', revision: 0, brand: null, assets: [], pages: [page], audit: [] }
+    const project = { schemaVersion: 1 as const, id: 'fonts', name: 'fonts', createdAt: '', updatedAt: '', revision: 0, brand: null, visualSystem: null, assets: [], pages: [page], audit: [] }
     const result = await renderer.renderPage({ projectDir: os.tmpdir(), project, page, screenshot: false, measure: false, checkFonts: true })
     const available: string[] = []
     const missing: string[] = []

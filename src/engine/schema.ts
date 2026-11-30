@@ -204,12 +204,21 @@ export const ShapeLayer = z.object({
 
 export const DEVICE_FRAMES = ['none', 'thin', 'phone', 'tablet', 'laptop', 'browser', 'window'] as const
 
+/**
+ * User-facing screen presentation (see geometry.deviceGeometry):
+ * rectangle = original rectangle, nothing cut · preserve = rounded display, whole screenshot kept (inset) ·
+ * rounded = real device corners on the screenshot itself (clip; needs the cornerRadius grant beyond 3% on protected screenshots).
+ */
+export const SCREEN_DISPLAYS = ['rectangle', 'preserve', 'rounded'] as const
+export type ScreenDisplay = (typeof SCREEN_DISPLAYS)[number]
+
 export const DeviceFrameOptions = z.object({
+  screenDisplay: z.enum(SCREEN_DISPLAYS).optional().describe('User-facing screen presentation. rectangle: original rectangular screenshot, square display, nothing cut. preserve: rounded display with the whole screenshot kept inside it (same as screenCorners "inset"). rounded: real-device display corners cut into the screenshot itself; on protected screenshots this needs the cornerRadius grant, otherwise it is capped to 3%. Overrides screenCorners when set.'),
   color: Color.default('#1c1c1e').describe('Frame body color.'),
   bezel: z.number().min(0).max(0.2).optional().describe('Bezel thickness as a fraction of the device width. Omit for the frame default.'),
   cornerRadius: z.number().min(0).max(0.5).optional().describe('Outer corner radius as a fraction of the device width.'),
   screenRadius: z.number().min(0).max(10_000).optional().describe('Display corner radius in canvas px (default: concentric with the body).'),
-  screenCorners: z.enum(['auto', 'inset', 'clip']).default('auto').describe('auto/inset: rounded display, screenshot placed fully inside it (no pixel cut). clip: round the screenshot itself; capped to 3% of its shorter side on protected screenshots unless the cornerRadius grant exists.'),
+  screenCorners: z.enum(['auto', 'inset', 'clip']).default('auto').describe('Low-level corner knob (prefer screenDisplay). auto/inset: rounded display, screenshot placed fully inside it (no pixel cut). clip: round the screenshot itself with the frame\'s concentric radius; capped to 3% of its shorter side on protected screenshots unless the cornerRadius grant exists.'),
   buttons: z.boolean().default(true).describe('Phone/tablet side buttons (drawn outside the screen).'),
   depth: z.number().min(0).max(1).default(0).describe('0 = flat; >0 adds a program-drawn 3D edge.'),
   chromeColor: Color.optional().describe('Toolbar / title bar color for browser and window frames.'),
@@ -254,6 +263,11 @@ export const Layer: z.ZodType<Layer> = z.lazy(() =>
 // Pages, assets, brand, project
 // ---------------------------------------------------------------------------
 
+export const PagePreview = z.object({
+  direction: z.string().min(1).max(60).describe('Visual direction this page previews, e.g. "minimal" or "premium+editorial".'),
+  label: z.string().max(120).optional().describe('Short label shown to the user when comparing, e.g. "A · Minimal".'),
+}).describe('Marks a page as a low-cost visual-direction preview. Preview pages are skipped by export_design unless pageIds names them.')
+
 export const Page = z.object({
   id: Id,
   name: z.string().min(1).max(120),
@@ -261,6 +275,7 @@ export const Page = z.object({
   height: z.number().int().min(16),
   background: Background.default({ type: 'solid', color: '#ffffff' }),
   layers: z.array(Layer).max(2000).default([]),
+  preview: PagePreview.optional(),
 })
 export type Page = z.infer<typeof Page>
 
@@ -314,6 +329,73 @@ export const Brand = z.object({
 }).passthrough()
 export type Brand = z.infer<typeof Brand>
 
+// ---------------------------------------------------------------------------
+// Visual system (the chosen design language, kept with the project)
+// ---------------------------------------------------------------------------
+
+/** Generic visual styles of the style library (list_visual_styles). Guidance, never templates. */
+export const VISUAL_STYLE_IDS = ['minimal', 'premium', 'tech', 'playful', 'editorial', 'soft', 'bold'] as const
+export type VisualStyleId = (typeof VISUAL_STYLE_IDS)[number]
+
+/** How the direction was reached: a library style (or a mix), AI-decided, user-described, or extracted from a reference. */
+export const VISUAL_DIRECTIONS = ['preset', 'auto', 'custom', 'reference'] as const
+
+const TypeRole = z.object({
+  fontFamily: z.string().max(300).describe('CSS family list; must name installed or imported fonts.'),
+  fontWeight: z.number().int().min(100).max(1000).optional(),
+  letterSpacing: z.number().min(-0.2).max(1).optional().describe('In em (multiple of fontSize), e.g. -0.02.'),
+  lineHeight: z.number().min(0.5).max(4).optional(),
+  textTransform: z.enum(['none', 'uppercase', 'lowercase', 'capitalize']).optional(),
+  italic: z.boolean().optional(),
+})
+
+export const VisualSystem = z.object({
+  direction: z.enum(VISUAL_DIRECTIONS).describe('preset = one or more library styles; auto = AI decided; custom = user-described; reference = derived from a reference.'),
+  styles: z.array(z.enum(VISUAL_STYLE_IDS)).max(3).default([]).describe('Base library styles; several = a mix, the first one dominant.'),
+  name: z.string().max(80).optional().describe('Short name of the system, e.g. "Quiet premium".'),
+  summary: z.string().max(600).optional().describe('One or two sentences describing the look.'),
+  rationale: z.string().max(1000).optional().describe('Why it fits the product, audience and purpose.'),
+  status: z.enum(['proposed', 'confirmed']).default('proposed'),
+  confirmation: z.string().max(500).optional().describe('The user\'s words choosing or approving it (or "user asked to generate directly").'),
+  reference: z.object({
+    notes: z.string().max(1000).describe('Principles taken from the reference (relationships, density, type character), not its brand assets.'),
+    assetIds: z.array(Id).max(10).optional().describe('Reference images imported with purpose "image"; never placed on pages unless asked.'),
+  }).optional(),
+  palette: z.record(z.string().max(40), Color).default({}).describe('Role → color, e.g. background, surface, text, mutedText, accent, accent2.'),
+  typography: z.object({
+    heading: TypeRole.optional(),
+    body: TypeRole.optional(),
+    accent: TypeRole.optional(),
+    headlineScale: z.number().min(0.01).max(0.3).optional().describe('Headline size as a fraction of the canvas shorter side.'),
+    subheadlineRatio: z.number().min(0.1).max(1).optional().describe('Subheadline size relative to the headline.'),
+  }).default({}),
+  background: z.object({
+    fill: Fill.optional().describe('Default page background fill (color or gradient).'),
+    pattern: Pattern.optional(),
+    notes: z.string().max(500).optional(),
+  }).optional(),
+  decoration: z.object({
+    density: z.enum(['none', 'low', 'medium', 'high']).optional(),
+    shapes: z.array(z.enum(SHAPES)).max(14).optional(),
+    notes: z.string().max(500).optional(),
+  }).optional(),
+  device: z.object({
+    frame: z.enum(DEVICE_FRAMES).optional(),
+    color: Color.optional().describe('Frame body color.'),
+    screenDisplay: z.enum(SCREEN_DISPLAYS).optional(),
+    shadow: Shadow.optional(),
+    depth: z.number().min(0).max(1).optional(),
+  }).optional(),
+  layout: z.object({
+    marginRatio: z.number().min(0).max(0.3).optional().describe('Outer margin as a fraction of the canvas shorter side.'),
+    textPosition: z.enum(['top', 'bottom', 'left', 'right', 'mixed']).optional(),
+    layoutStyles: z.array(z.string().max(40)).max(8).optional().describe('Preferred generate_layout styles.'),
+  }).optional(),
+  rules: z.array(z.string().max(240)).max(20).default([]).describe('Do / don\'t rules that keep later pages consistent.'),
+  updatedAt: z.string().optional(),
+})
+export type VisualSystem = z.infer<typeof VisualSystem>
+
 export const AuditEntry = z.object({
   at: z.string(),
   action: z.string().max(80),
@@ -328,6 +410,7 @@ export const Project = z.object({
   updatedAt: z.string(),
   revision: z.number().int().min(0).default(0),
   brand: Brand.nullable().default(null),
+  visualSystem: VisualSystem.nullable().default(null).describe('The chosen design language; later pages, edits and series reuse it.'),
   assets: z.array(Asset).default([]),
   pages: z.array(Page).default([]),
   audit: z.array(AuditEntry).default([]),

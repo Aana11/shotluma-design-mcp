@@ -8,16 +8,17 @@ import JSZip from 'jszip'
 import sharp from 'sharp'
 import type { ServerConfig } from '../config.js'
 import { importAssets, type ImportItem } from '../assets/importer.js'
-import { flattenLayers, layerSize, roundRect, protectedContentPolygon, boundsOf } from '../engine/geometry.js'
+import { deviceGeometryFor, flattenLayers, layerSize, roundRect, protectedContentPolygon, boundsOf, type ScreenDisplay } from '../engine/geometry.js'
 import { newId } from '../engine/ids.js'
 import { applyOperations, assetLookup } from '../engine/operations.js'
 import { effectiveScreenRadius, hasGrant, isProtected, layerAssetId } from '../engine/protection.js'
-import { Brand, Page, SCHEMA_VERSION, type Layer, type Page as PageT, type Project } from '../engine/schema.js'
+import { Brand, Page, SCHEMA_VERSION, VisualSystem, type Layer, type Page as PageT, type Project } from '../engine/schema.js'
 import { DesignError } from '../errors.js'
 import { generateLayouts, LAYOUT_STYLES, type LayoutStyle } from '../layout/layouts.js'
 import { Renderer, type RenderOutput } from '../renderer/renderer.js'
 import { PathGuard } from '../security/paths.js'
 import { DESIGN_FILE, initProjectDir, loadProject, projectExists, saveProject } from '../project/store.js'
+import { listVisualStyles } from '../style/visual-styles.js'
 import { checkFidelity, type FidelityReport } from '../validation/fidelity.js'
 import { checkAssetFiles, integrityIssues, referencedAssetIds, validatePage, type Issue } from '../validation/validate.js'
 
@@ -88,7 +89,7 @@ export class DesignService {
     let layers = 0
     const walk = (list: Layer[]) => list.forEach((layer) => { layers += 1; if (layer.type === 'group') walk(layer.children) })
     walk(page.layers)
-    return { id: page.id, name: page.name, width: page.width, height: page.height, background: page.background.type, layers }
+    return { id: page.id, name: page.name, width: page.width, height: page.height, background: page.background.type, layers, ...(page.preview ? { preview: page.preview } : {}) }
   }
 
   private assetSummary(asset: Project['assets'][number]) {
@@ -126,14 +127,22 @@ export class DesignService {
     return parsed.data
   }
 
+  private parseVisualSystem(raw: unknown): Project['visualSystem'] {
+    if (raw === undefined || raw === null) return null
+    const parsed = VisualSystem.safeParse({ ...(raw as Record<string, unknown>), updatedAt: new Date().toISOString() })
+    if (!parsed.success) throw new DesignError('INVALID_INPUT', `visualSystem is invalid: ${parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`)
+    return parsed.data
+  }
+
   // ---------------------------------------------------------------------------
   // 1. create_project
   // ---------------------------------------------------------------------------
 
-  async createProject(input: { name: string; directory: string; width?: number; height?: number; pages?: PageSpec[]; brand?: unknown }) {
+  async createProject(input: { name: string; directory: string; width?: number; height?: number; pages?: PageSpec[]; brand?: unknown; visualSystem?: unknown }) {
     const dir = this.guard.resolve(input.directory, 'project')
     if (await projectExists(dir)) throw new DesignError('PROJECT_EXISTS', `${dir} already contains a ${DESIGN_FILE}. Use open_project.`)
     const brand = await this.loadBrand(input.brand)
+    const visualSystem = this.parseVisualSystem(input.visualSystem)
     const specs: PageSpec[] = input.pages && input.pages.length > 0
       ? input.pages
       : input.width && input.height ? [{ name: 'Page 1', width: input.width, height: input.height }] : []
@@ -146,9 +155,10 @@ export class DesignService {
       updatedAt: nowIso,
       revision: 0,
       brand,
+      visualSystem,
       assets: [],
       pages: [],
-      audit: [{ at: nowIso, action: 'create_project', detail: brand ? 'with brand configuration' : 'no brand configuration' }],
+      audit: [{ at: nowIso, action: 'create_project', detail: `${brand ? 'with brand configuration' : 'no brand configuration'}${visualSystem ? `; visual system ${visualSystem.direction} (${visualSystem.status})` : ''}` }],
     }
     if (specs.length > 0) {
       const operations = specs.map((spec) => ({ op: 'add_page', page: spec }))
@@ -164,7 +174,10 @@ export class DesignService {
       designFile: path.join(dir, DESIGN_FILE),
       pages: project.pages.map((page) => this.pageSummary(project, page)),
       brand: project.brand,
-      next: 'import_assets → generate_layout or apply_operations → render_preview. Read shotluma://guidelines for the design guide.',
+      visualSystem: project.visualSystem,
+      next: project.visualSystem
+        ? 'import_assets → generate_layout or apply_operations using the saved visualSystem → render_preview.'
+        : 'import_assets → choose a visual direction (list_visual_styles; recommend 2–3 unless the user already chose or asked to generate directly) → set_visual_system → generate_layout or apply_operations → render_preview. Read shotluma://guidelines for the design guide.',
     }
   }
 
@@ -184,11 +197,87 @@ export class DesignService {
       revision: project.revision,
       updatedAt: project.updatedAt,
       brand: project.brand,
+      visualSystem: project.visualSystem,
+      ...(project.visualSystem ? {} : { visualSystemHint: 'No visual system saved yet. Before designing, choose a direction (list_visual_styles) and save it with set_visual_system so later pages stay consistent.' }),
       pages: project.pages.map((page) => this.pageSummary(project, page)),
       assets: project.assets.map((asset) => ({ ...this.assetSummary(asset), integrity: integrity.find((item) => item.assetId === asset.id) })),
       recoverable: problems.length === 0,
       problems,
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2b. list_projects / delete_project
+  // ---------------------------------------------------------------------------
+
+  /** Finds design projects (folders with design.json) under the allowed directories. Read-only. */
+  async listProjects(input: { root?: string; maxDepth?: number } = {}) {
+    const roots = input.root ? [this.guard.resolve(input.root, 'search root')] : [...this.guard.allowedRoots]
+    const maxDepth = Math.max(0, Math.min(input.maxDepth ?? 3, 6))
+    const skip = new Set(['node_modules', 'assets', 'previews', 'exports', TRASH_DIR])
+    const found = new Map<string, Record<string, unknown>>()
+    let visited = 0
+    let truncated = false
+    const walk = async (dir: string, depth: number): Promise<void> => {
+      if (found.size >= MAX_LISTED_PROJECTS || visited >= MAX_VISITED_DIRS) { truncated = true; return }
+      visited += 1
+      let entries: import('node:fs').Dirent[]
+      try {
+        entries = await fs.readdir(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      if (entries.some((entry) => entry.isFile() && entry.name === DESIGN_FILE)) {
+        found.set(dir, await projectSummaryAt(dir))
+        return // projects do not nest
+      }
+      if (depth >= maxDepth) return
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith('.') || skip.has(entry.name)) continue
+        await walk(path.join(dir, entry.name), depth + 1)
+      }
+    }
+    for (const root of roots) await walk(root, 0)
+    const projects = [...found.values()].sort((a, b) => String(b['updatedAt'] ?? '').localeCompare(String(a['updatedAt'] ?? '')))
+    return {
+      searched: roots,
+      maxDepth,
+      count: projects.length,
+      projects,
+      ...(truncated ? { truncated: true, hint: `Stopped after ${MAX_LISTED_PROJECTS} projects or ${MAX_VISITED_DIRS} folders; pass a narrower "root".` } : {}),
+      note: 'Pass a projectPath to open_project. Only allowed directories are searched.',
+    }
+  }
+
+  /**
+   * Moves a project folder into a sibling ".shotluma-trash" folder (recoverable; nothing is
+   * permanently deleted). Requires `confirm` to repeat the project name exactly.
+   */
+  async deleteProject(input: { project: string; confirm: string }) {
+    const dir = this.resolveProjectDir(input.project)
+    return this.withLock(dir, async () => {
+      const { project } = await this.load(dir)
+      if (input.confirm !== project.name) {
+        throw new DesignError('CONFIRMATION_REQUIRED', `To move project "${project.name}" (${dir}) to the trash, ask the user and pass confirm: "${project.name}" exactly.`)
+      }
+      if (this.guard.allowedRoots.some((root) => path.resolve(root) === path.resolve(dir))) {
+        throw new DesignError('INVALID_INPUT', `${dir} is an allowed root folder itself; it is not moved. Delete it manually if that is really intended.`)
+      }
+      const trash = this.guard.resolve(path.join(path.dirname(dir), TRASH_DIR), 'trash folder')
+      await fs.mkdir(trash, { recursive: true })
+      const target = path.join(trash, `${safeName(path.basename(dir))}-${timestamp()}`)
+      await fs.rename(dir, target)
+      for (const [id, known] of this.registry) if (known === dir) this.registry.delete(id)
+      return {
+        ok: true,
+        projectId: project.id,
+        name: project.name,
+        movedFrom: dir,
+        movedTo: target,
+        recoverable: true,
+        note: 'Nothing was permanently deleted. To restore, move the folder back. To free the space, the user can delete it from the trash folder themselves.',
+      }
+    })
   }
 
   // ---------------------------------------------------------------------------
@@ -229,12 +318,26 @@ export class DesignService {
         browser: 'Browser window with toolbar and address pill.',
         window: 'Desktop app window with title bar.',
       },
+      screenDisplays: {
+        rectangle: 'Original rectangle: square display, the screenshot edge to edge, nothing cut.',
+        preserve: 'Complete screenshot (default): rounded display, the screenshot inset fully inside it, band filled with its own edge colors. Nothing cut.',
+        rounded: 'Real device corners: the display radius is applied to the screenshot itself, corner pixels are cut. Protected screenshots need the user\'s cornerRadius grant, otherwise capped to 3%.',
+      },
       notes: [
+        'These are composition (geometry) starting points. For the look (palette, type, background, decoration, device treatment) see list_visual_styles.',
         'Styles are optional starting points. apply_operations can create any composition without them.',
         'Device screens always take the screenshot\'s own aspect ratio; frames never force a ratio.',
         'Tilted/overlapping arrangements need the user\'s rotation/occlusion grant on protected screenshots.',
       ],
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4b. list_visual_styles
+  // ---------------------------------------------------------------------------
+
+  listVisualStyles(input: { ids?: string[]; detail?: 'summary' | 'full' } = {}) {
+    return listVisualStyles(input)
   }
 
   // ---------------------------------------------------------------------------
@@ -255,6 +358,7 @@ export class DesignService {
     text?: { headline?: string; subheadline?: string }
     frame?: string
     frameColor?: string
+    screenDisplay?: ScreenDisplay
     brand?: unknown
     apply?: { variant: number; mode: 'replace' | 'append' }
   }) {
@@ -287,7 +391,9 @@ export class DesignService {
       ...(input.text ? { text: input.text } : {}),
       ...(input.frame ? { frame: input.frame as never } : {}),
       ...(input.frameColor ? { frameColor: input.frameColor } : {}),
+      ...(input.screenDisplay ? { screenDisplay: input.screenDisplay } : {}),
       brand,
+      visualSystem: project?.visualSystem ?? null,
       grants: {
         rotation: allProtected.every((item) => hasGrant(item.asset!, 'rotation')),
         occlusion: allProtected.every((item) => hasGrant(item.asset!, 'occlusion')),
@@ -305,6 +411,7 @@ export class DesignService {
     }
     return {
       canvas: { width, height },
+      ...(project?.visualSystem ? { visualSystem: `Colors, fonts and device treatment come from the saved visualSystem (${project.visualSystem.direction}${project.visualSystem.styles.length ? `: ${project.visualSystem.styles.join('+')}` : ''}); composition is unchanged.` } : {}),
       variants: withPage,
       ...(applied ? { applied } : {}),
       usage: 'Pass a variant\'s operations to apply_operations (pageId filled in when you gave one), then adjust freely. No remote model is called and no pixels are generated.',
@@ -388,9 +495,9 @@ export class DesignService {
           protected: asset?.protection.enabled ?? false,
           native: asset ? { width: asset.width, height: asset.height } : undefined,
           displayed: display ? roundRect(display) : undefined,
-          displayScale: polygon && asset ? round(Math.hypot(polygon[1]!.x - polygon[0]!.x, polygon[1]!.y - polygon[0]!.y) / Math.max(1, asset.width)) : undefined,
+          displayScale: polygon && asset ? round(Math.hypot(polygon[1]!.x - polygon[0]!.x, polygon[1]!.y - polygon[0]!.y) / Math.max(1, asset.width * (layer.type === 'image' ? layer.crop?.width ?? 1 : 1))) : undefined,
           aspectPreserved: layer.type === 'device' || (layer.type === 'image' && layer.fit !== 'fill'),
-          ...(layer.type === 'device' ? { screenCornerRadius: round(effectiveScreenRadius(flat, lookup)) } : {}),
+          ...(layer.type === 'device' ? deviceDisplayInfo(deviceGeometryFor(layer, lookup), effectiveScreenRadius(flat, lookup)) : {}),
         }
       }
       return base
@@ -401,9 +508,21 @@ export class DesignService {
   // 7. inspect_design
   // ---------------------------------------------------------------------------
 
-  async inspectDesign(input: { project: string; pageId?: string; measure?: boolean }) {
+  async inspectDesign(input: { project: string; pageId?: string; measure?: boolean; layerIds?: string[] }) {
     const { dir, project } = await this.load(input.project)
-    const pages = this.pagesOf(project, input.pageId ? [input.pageId] : undefined)
+    let pages = this.pagesOf(project, input.pageId ? [input.pageId] : undefined)
+    const wanted = input.layerIds && input.layerIds.length > 0 ? new Set(input.layerIds) : undefined
+    if (wanted) {
+      const lookup = assetLookup(project)
+      const present = new Set<string>()
+      pages = pages.filter((page) => {
+        const ids = flattenLayers(page, lookup).map((flat) => flat.layer.id).filter((id) => wanted.has(id))
+        ids.forEach((id) => present.add(id))
+        return ids.length > 0
+      })
+      const missing = [...wanted].filter((id) => !present.has(id))
+      if (missing.length > 0) throw new DesignError('LAYER_NOT_FOUND', `Layer(s) ${missing.join(', ')} not found${input.pageId ? ` on page ${input.pageId}` : ''}.`)
+    }
     const measure = input.measure ?? true
     const out = []
     for (const page of pages) {
@@ -417,6 +536,19 @@ export class DesignService {
         }
       }
       const issues = validatePage(project, page, render ? { render } : {})
+      if (wanted) {
+        const lookup = assetLookup(project)
+        const specs = new Map(flattenLayers(page, lookup).filter((flat) => wanted.has(flat.layer.id)).map((flat) => [flat.layer.id, flat.layer]))
+        out.push({
+          page: this.pageSummary(project, page),
+          layers: this.describeLayers(project, page, render).filter((layer) => wanted.has(layer['id'] as string))
+            .map((layer): Record<string, unknown> => ({ ...layer, spec: stripChildren(specs.get(layer["id"] as string)) })),
+          overlaps: overlapsOf(project, page, render).filter((item) => wanted.has(item.above) || wanted.has(item.below)),
+          issues: issues.filter((issue) => issue.layerId !== undefined && wanted.has(issue.layerId)),
+          ...(measureError ? { measureError } : {}),
+        })
+        continue
+      }
       out.push({
         page: { ...this.pageSummary(project, page), backgroundSpec: page.background },
         layers: this.describeLayers(project, page, render),
@@ -425,10 +557,12 @@ export class DesignService {
         ...(measureError ? { measureError } : {}),
       })
     }
+    if (wanted) return { projectId: project.id, revision: project.revision, pages: out }
     return {
       projectId: project.id,
       revision: project.revision,
       brand: project.brand,
+      visualSystem: project.visualSystem,
       assets: project.assets.map((asset) => this.assetSummary(asset)),
       pages: out,
     }
@@ -438,7 +572,7 @@ export class DesignService {
   // 8. render_preview
   // ---------------------------------------------------------------------------
 
-  async renderPreview(input: { project: string; pageIds?: string[]; mode?: 'full' | 'layout'; returnImage?: 'none' | 'layout' | 'full'; userConsent?: string }) {
+  async renderPreview(input: { project: string; pageIds?: string[]; mode?: 'full' | 'layout'; returnImage?: 'none' | 'layout' | 'full'; userConsent?: string; comparisonSheet?: boolean }) {
     const { dir, project } = await this.load(input.project)
     const pages = this.pagesOf(project, input.pageIds)
     if (pages.length > this.config.limits.maxPagesPerExport) throw new DesignError('TOO_MANY_PAGES', `At most ${this.config.limits.maxPagesPerExport} pages per call.`)
@@ -452,11 +586,15 @@ export class DesignService {
     const mode = input.mode ?? 'full'
     const results = []
     const images: { data: string; mimeType: string; pageId: string; kind: 'layout' | 'full' }[] = []
+    const sheet = Boolean(input.comparisonSheet) && pages.length >= 2
+    const saved: SheetItem[] = []
+    const returned: SheetItem[] = []
     for (const page of pages) {
       const render = await this.measure(dir, project, page, mode, true)
       const file = path.join(dir, 'previews', `${safeName(page.name)}-${page.id}-r${project.revision}${mode === 'layout' ? '-layout' : ''}.png`)
       await fs.mkdir(path.dirname(file), { recursive: true })
       await fs.writeFile(file, render.png!)
+      saved.push({ label: sheetLabel(page), png: render.png! })
       const issues = validatePage(project, page, { render })
       results.push({
         pageId: page.id,
@@ -475,9 +613,26 @@ export class DesignService {
         if (returnImage === 'layout' && mode !== 'layout') {
           png = (await this.measure(dir, project, page, 'layout', true)).png!
         }
+        if (sheet) {
+          returned.push({ label: sheetLabel(page), png })
+        } else {
+          const max = this.config.limits.previewMaxSide
+          const scaled = await sharp(png).resize({ width: max, height: max, fit: 'inside', withoutEnlargement: true }).png().toBuffer()
+          images.push({ data: scaled.toString('base64'), mimeType: 'image/png', pageId: page.id, kind: returnImage })
+        }
+      }
+    }
+    let comparison: { file: string; width: number; height: number; pages: string[] } | undefined
+    if (sheet) {
+      const built = await comparisonSheet(saved)
+      const file = path.join(dir, 'previews', `compare-${safeName(pages.map((page) => page.preview?.direction ?? page.id).join('-'))}-r${project.revision}${mode === 'layout' ? '-layout' : ''}.png`)
+      await fs.writeFile(file, built.png)
+      comparison = { file, width: built.width, height: built.height, pages: pages.map((page) => page.id) }
+      if (returnImage !== 'none') {
         const max = this.config.limits.previewMaxSide
-        const scaled = await sharp(png).resize({ width: max, height: max, fit: 'inside', withoutEnlargement: true }).png().toBuffer()
-        images.push({ data: scaled.toString('base64'), mimeType: 'image/png', pageId: page.id, kind: returnImage })
+        const forClient = returnImage === mode ? built.png : (await comparisonSheet(returned)).png
+        const scaled = await sharp(forClient).resize({ width: max, height: max, fit: 'inside', withoutEnlargement: true }).png().toBuffer()
+        images.push({ data: scaled.toString('base64'), mimeType: 'image/png', pageId: 'comparison', kind: returnImage })
       }
     }
     if (returnImage === 'full') {
@@ -492,6 +647,7 @@ export class DesignService {
         projectId: project.id,
         revision: project.revision,
         previews: results,
+        ...(comparison ? { comparisonSheet: comparison } : {}),
         imageTransfer: returnImage === 'none'
           ? 'No image content returned. Preview PNGs were written to the project previews/ folder on this machine.'
           : returnImage === 'layout'
@@ -552,8 +708,16 @@ export class DesignService {
     zipName?: string
   }) {
     const { dir, project } = await this.load(input.project)
-    const pages = this.pagesOf(project, input.pageIds)
-    if (pages.length === 0) throw new DesignError('NO_PAGES', 'Nothing to export: the project has no pages.')
+    const explicit = Boolean(input.pageIds && input.pageIds.length > 0)
+    const candidates = this.pagesOf(project, input.pageIds)
+    // Direction previews are working material: exported only when named explicitly.
+    const pages = explicit ? candidates : candidates.filter((page) => !page.preview)
+    const skippedPreviews = explicit ? [] : candidates.filter((page) => page.preview).map((page) => page.id)
+    if (pages.length === 0) {
+      throw new DesignError('NO_PAGES', skippedPreviews.length > 0
+        ? `Nothing to export: every page is a direction preview (${skippedPreviews.join(', ')}). Promote the chosen one with update_page {preview:null}, or name it in pageIds.`
+        : 'Nothing to export: the project has no pages.')
+    }
     if (pages.length > this.config.limits.maxPagesPerExport) throw new DesignError('TOO_MANY_PAGES', `At most ${this.config.limits.maxPagesPerExport} pages per export.`)
     const formats = new Set(input.formats ?? ['png'])
     const outDir = input.outputDir
@@ -629,6 +793,7 @@ export class DesignService {
       revision: project.revision,
       outputDir: outDir,
       files,
+      ...(skippedPreviews.length > 0 ? { skippedPreviewPages: skippedPreviews } : {}),
       checks: {
         assetIntegrity: integrity,
         fidelity: Object.fromEntries(rendered.map((item) => [item.page.id, item.fidelity])),
@@ -639,6 +804,82 @@ export class DesignService {
 }
 
 const round = (value: number) => Math.round(value * 100) / 100
+
+/** Full stored layer object for targeted edits; group children are summarized by id. */
+const stripChildren = (layer: Layer | undefined) => {
+  if (!layer || layer.type !== 'group') return layer
+  const { children, ...rest } = layer
+  return { ...rest, childIds: children.map((child) => child.id) }
+}
+
+const TRASH_DIR = '.shotluma-trash'
+const MAX_LISTED_PROJECTS = 200
+const MAX_VISITED_DIRS = 5000
+
+/** Lightweight summary of a project folder without loading assets or validating hashes. */
+async function projectSummaryAt(dir: string): Promise<Record<string, unknown>> {
+  try {
+    const raw = JSON.parse(await fs.readFile(path.join(dir, DESIGN_FILE), 'utf8')) as Record<string, unknown>
+    const pages = Array.isArray(raw['pages']) ? raw['pages'] as { preview?: unknown }[] : []
+    const visual = raw['visualSystem'] as { name?: string; styles?: string[]; direction?: string } | null | undefined
+    return {
+      projectPath: dir,
+      projectId: raw['id'],
+      name: raw['name'],
+      schemaVersion: raw['schemaVersion'],
+      revision: raw['revision'],
+      updatedAt: raw['updatedAt'],
+      pages: pages.filter((page) => !page.preview).length,
+      previewPages: pages.filter((page) => page.preview).length,
+      assets: Array.isArray(raw['assets']) ? raw['assets'].length : 0,
+      ...(visual ? { visualSystem: visual.name ?? `${visual.direction}${visual.styles?.length ? `: ${visual.styles.join('+')}` : ''}` } : {}),
+    }
+  } catch (error) {
+    return { projectPath: dir, readable: false, error: (error as Error).message.slice(0, 200) }
+  }
+}
+
+type SheetItem = { label: string; png: Buffer }
+
+const sheetLabel = (page: PageT) => page.preview?.label ?? (page.preview ? `${page.name} · ${page.preview.direction}` : page.name)
+
+const escapeXml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/**
+ * Side-by-side comparison of already rendered pages (pure pixel compositing of the renderer's
+ * output, scaled down): one file the user can open in any client to compare directions.
+ */
+async function comparisonSheet(items: SheetItem[]): Promise<{ png: Buffer; width: number; height: number }> {
+  const cellHeight = 960
+  const gap = 48
+  const pad = 56
+  const labelHeight = 72
+  const cells = await Promise.all(items.map(async (item) => {
+    const resized = await sharp(item.png).resize({ height: cellHeight, fit: 'inside' }).png().toBuffer({ resolveWithObject: true })
+    return { ...item, data: resized.data, width: resized.info.width, height: resized.info.height }
+  }))
+  const width = pad * 2 + cells.reduce((sum, cell) => sum + cell.width, 0) + gap * (cells.length - 1)
+  const height = pad * 2 + labelHeight + cellHeight
+  const composites: { input: Buffer; left: number; top: number }[] = []
+  let x = pad
+  for (const [index, cell] of cells.entries()) {
+    const label = `${String.fromCharCode(65 + (index % 26))} · ${cell.label}`.slice(0, 80)
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${cell.width}" height="${labelHeight}"><text x="0" y="${labelHeight * 0.62}" font-family="sans-serif" font-size="30" font-weight="600" fill="#1f2328">${escapeXml(label)}</text></svg>`
+    composites.push({ input: Buffer.from(svg), left: x, top: pad })
+    composites.push({ input: cell.data, left: x, top: pad + labelHeight + Math.round((cellHeight - cell.height) / 2) })
+    x += cell.width + gap
+  }
+  const png = await sharp({ create: { width, height, channels: 4, background: '#eceef1' } }).composite(composites).png().toBuffer()
+  return { png, width, height }
+}
+
+function deviceDisplayInfo(g: ReturnType<typeof deviceGeometryFor>, radius: number) {
+  return {
+    screenDisplay: g.screenDisplay,
+    screenCornerRadius: round(radius),
+    ...(g.capped ? { screenCornerCapped: { requested: round(g.requestedContentRadius), applied: round(g.contentRadius), needs: 'cornerRadius grant (user authorization)' } } : {}),
+  }
+}
 
 async function exists(file: string) {
   try {
