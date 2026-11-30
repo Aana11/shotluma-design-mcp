@@ -1,0 +1,213 @@
+{
+  "engine": "0.3.0",
+  "platform": "win32 x64",
+  "generatedAt": "2026-11-30T15:17:17.835Z",
+  "sources": [
+    {
+      "file": "fanji/discover.png",
+      "assetId": "as_vamifxdc",
+      "bytes": 2010837,
+      "sha256": "8d9ee97971811fbd93f96bccaf2f02b7be6addc8c981342341136166df5cc040",
+      "projectCopyIdentical": true
+    },
+    {
+      "file": "fanji/schedule-timeline.png",
+      "assetId": "as_15vprsq2",
+      "bytes": 840317,
+      "sha256": "c5da1d167384c4b76f97c8d59dc7b0b23408f7d58c358315e754c5729af9ccbf",
+      "projectCopyIdentical": true
+    },
+    {
+      "file": "fanji/for-you.png",
+      "assetId": "as_6d2ea586",
+      "bytes": 1393091,
+      "sha256": "e91d21f01013aa08b5329d0ecd41476c62da90e9f2cf170024d04f51ec87cff5",
+      "projectCopyIdentical": true
+    },
+    {
+      "file": "fanji/awards-2025.png",
+      "assetId": "as_xn5ouv19",
+      "bytes": 1983325,
+      "sha256": "ed26e017ad5bf46fec7e30a34325d7f566db92acb8f1f3cf22d64ef13d0fbbcf",
+      "projectCopyIdentical": true
+    },
+    {
+      "file": "fanji/series.png",
+      "assetId": "as_sm5svglc",
+      "bytes": 1214822,
+      "sha256": "629421acdfa7c6f8a28d9c8d5038649b2c5665dcf0ec928d61f9d555c93e3f1e",
+      "projectCopyIdentical": true
+    }
+  ],
+  "grants": [],
+  "placements": [
+    {
+      "pageId": "pg_ipxwvf82",
+      "layerId": "phone",
+      "displayScale": 0.6,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    },
+    {
+      "pageId": "pg_0ewtajjd",
+      "layerId": "phone",
+      "displayScale": 0.6,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    },
+    {
+      "pageId": "pg_41fkhn5u",
+      "layerId": "phone",
+      "displayScale": 0.6,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    },
+    {
+      "pageId": "pg_a0tgkgi5",
+      "layerId": "phone",
+      "displayScale": 0.6,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    },
+    {
+      "pageId": "pg_gm0q7wqb",
+      "layerId": "phone",
+      "displayScale": 0.6,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    }
+  ],
+  "fidelity": [
+    {
+      "pageId": "pg_ipxwvf82",
+      "layerId": "phone",
+      "assetId": "as_vamifxdc",
+      "occlusion": {
+        "comparedPixels": 1366732,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    },
+    {
+      "pageId": "pg_0ewtajjd",
+      "layerId": "phone",
+      "assetId": "as_15vprsq2",
+      "occlusion": {
+        "comparedPixels": 1366732,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    },
+    {
+      "pageId": "pg_41fkhn5u",
+      "layerId": "phone",
+      "assetId": "as_6d2ea586",
+      "occlusion": {
+        "comparedPixels": 1366732,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    },
+    {
+      "pageId": "pg_a0tgkgi5",
+      "layerId": "phone",
+      "assetId": "as_xn5ouv19",
+      "occlusion": {
+        "comparedPixels": 1366732,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    },
+    {
+      "pageId": "pg_gm0q7wqb",
+      "layerId": "phone",
+      "assetId": "as_sm5svglc",
+      "occlusion": {
+        "comparedPixels": 1366732,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    }
+  ],
+  "validation": {
+    "errors": 0,
+    "warnings": 0,
+    "suggestions": 0,
+    "info": 0
+  },
+  "exportReady": true,
+  "exports": [
+    {
+      "file": "01-01-1290x2796.png",
+      "width": 1290,
+      "height": 2796,
+      "sha256": "cee3d3799886afb9b1713f0a29b37a944d3271778afec76bd95ceadafb3480b7"
+    },
+    {
+      "file": "02-02-1290x2796.png",
+      "width": 1290,
+      "height": 2796,
+      "sha256": "5829ec7172b348905010c493f7cb6b3c26cd82cc1553d397e14fd81828c3b168"
+    },
+    {
+      "file": "03-03-1290x2796.png",
+      "width": 1290,
+      "height": 2796,
+      "sha256": "554cd581ac3aeb88a1d63a84087d604ed1c8df1476defd41b440b006cda3d5ea"
+    },
+    {
+      "file": "04-04-1290x2796.png",
+      "width": 1290,
+      "height": 2796,
+      "sha256": "32bc217aec7544457979bbe0f9f9951e9ae45f7dea77fe130907547b442421d0"
+    },
+    {
+      "file": "05-05-1290x2796.png",
+      "width": 1290,
+      "height": 2796,
+      "sha256": "b67bc60f3c90b311da531ced828cb8a1db3c864f7384c685d40ea3842373a9be"
+    }
+  ],
+  "notes": [
+    "sources: the project assets are byte-identical copies of the source files (SHA-256 recorded).",
+    "fidelity.occlusion: every fully opaque pixel of the isolated screenshot render is identical in the final image, i.e. nothing was painted over it.",
+    "fidelity.source \"exact\": 1:1 placement, exported pixels equal the decoded source file. \"resampled\": uniform scaling, compared with a Lanczos resample by PSNR. \"skipped\" (device screens): sub-pixel frame placement, covered by the occlusion check only.",
+    "Scaled or rounded screens are resampled and may have corner pixels cut (\"rounded\"); they are not claimed to be pixel-identical to the source.",
+    "Export SHA-256 values depend on the platform fonts and Chromium build used."
+  ]
+}

@@ -1,199 +1,206 @@
+<div align="center">
+
+<img src="plugins/shotluma-design/assets/logo.png" width="96" alt="ShotLuma Design logo">
+
 # ShotLuma Design
 
-[中文说明](README.zh-CN.md)
+### Your AI designs. Your screenshots stay real.
 
-**ShotLuma Design turns your screenshots into finished design images, on your own computer.** Ask your AI assistant for App Store screenshots, a product intro, a social post or a device mockup. The assistant makes the design decisions; ShotLuma composes, renders, checks and exports exact-size PNG/ZIP files plus a re-editable project.
+Turn app screenshots into App Store images, product intros, device mockups, social posts and launch banners, just by asking your AI assistant. Everything runs on your computer, every design stays editable, and your screenshots are never redrawn.
 
-- **Your screenshots stay original.** Every pixel, word and UI element is kept: no redrawing, no AI re-generation, no stretching, no cropping. The engine verifies this pixel by pixel before export.
-- **Local.** Rendering happens in a headless browser on your machine. No account, no API key, no cloud service, no telemetry.
-- **Editable.** Every design is a plain folder (`design.json` + assets) that you can reopen, change and export again.
-- **Any style.** There is no built-in brand or theme. The look comes from your request, your brand file and your product.
+[![npm](https://img.shields.io/npm/v/shotluma-design-mcp?label=npm&color=FF6A2B)](https://www.npmjs.com/package/shotluma-design-mcp)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![MCP](https://img.shields.io/badge/MCP-stdio%20server-6366F1)](https://modelcontextprotocol.io)
+[![CI](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml)
 
-It works as a **Codex plugin**, a **Claude Code plugin**, or a **standalone MCP server** for any MCP client.
+[中文说明](README.zh-CN.md) · [Install with AI](INSTALL.md) · [Gallery](examples/gallery/README.md) · [Compatibility](docs/COMPATIBILITY.md) · [Reference](docs/REFERENCE.md)
 
-![Showcase](docs/showcase-sheet.png)
+<img src="docs/media/hero.jpg" alt="Three designs made by ShotLuma from real app screenshots: an App Store page, a dark premium page and a playful story" width="100%">
 
-> Independent derivative of [Shotluma](https://github.com/realZachi/shotluma) (MIT). Not an official Shotluma product. See [NOTICE](NOTICE).
+<sub>Every image on this page was rendered by the ShotLuma engine from unmodified screenshots of the 番迹 app. No image model was used. <a href="ASSET_LICENSES.md#fanji-readme-images">Image terms</a></sub>
 
----
+</div>
+
+## What it does
+
+You have screenshots. You need store images, a launch banner or a post, in exact sizes and in a consistent style, and you don't want to spend an afternoon in a design tool.
+
+Tell your AI assistant what you need. ShotLuma gives it a real design engine:
+
+- **It designs around your screenshots.** Layout, typography, colors, device frames, backgrounds and decoration, in any size: 1290×2796 App Store, 1080×1350 posts, 1920×1080 banners or anything else.
+- **It suggests a direction first.** If you don't name a style, the assistant proposes two or three (minimal, premium, tech, playful, editorial, soft, bold or a mix), can render quick previews from your real screenshots, and remembers your choice for the whole series.
+- **It checks its own work.** Real measurements in a headless browser catch clipped text, overlaps, missing fonts and low contrast, and the assistant fixes them before export.
+- **You get files you can keep editing.** Exact-size PNGs, a ZIP, and a project folder (`design.json` + assets) you can reopen and change later.
+
+It works with **Claude Code, Codex, ZCode, DeepSeek Harness, Cursor, OpenCode, VS Code / GitHub Copilot** and any other client that runs local MCP servers. It needs no account, no API key and no cloud service.
+
+## Your screenshots stay real
+
+AI image generators redraw your app. Text gets garbled, numbers change, and UI turns into something that looks like your product but isn't. ShotLuma never generates pixels for your screenshots.
+
+| | AI image generation | ShotLuma |
+|---|---|---|
+| Screenshot pixels | Redrawn by a model | The original file, placed as a protected layer |
+| Text and numbers in the UI | Often wrong or garbled | Exactly what you captured |
+| Proof | None | Checked before every export (below) |
+| Output | A flat picture | Exact-size PNG + editable project |
+| Where it runs | Usually a cloud service | Your computer |
+
+What ShotLuma guarantees, and what it does not claim:
+
+- **Bytes:** imported files are copied byte-for-byte and verified by SHA-256.
+- **Nothing painted over:** before export, each screenshot is rendered alone and compared pixel by pixel with the final image. If any opaque pixel differs (another layer, even a shadow, on top of it), the export is refused.
+- **1:1 placement:** at native size the exported pixels are **identical** to the source (0 of 369,600 pixels differ in the test below).
+- **Scaled or rounded:** when a screenshot is scaled down it is *resampled*, the same as in any image viewer. That is not pixel-identical and ShotLuma does not claim it is. Rounded device corners cut the corner pixels, and only when you allow it.
+- **Rotation, perspective, cropping and covering** are refused unless you explicitly allow them, and your permission is recorded in the project.
+
+<img src="docs/media/gallery/zoom-compare.jpg" alt="Detail of the original screenshot, a 1:1 export with zero differing pixels, and a scaled export that is resampled but not redrawn" width="100%">
+
+## Gallery
+
+Eight designs made with the engine from the same app screenshots, each in a different style. Every case lists its prompt and verification results. The 番迹 screenshots are used here as README material only and are not distributed. [Open the gallery →](examples/gallery/README.md)
+
+<table>
+<tr>
+<td width="33%"><img src="docs/media/gallery/01-minimal.jpg" alt="Minimal App Store hero"><br><b>Minimal</b> · App Store hero</td>
+<td width="33%"><img src="docs/media/gallery/02-dark-premium.jpg" alt="Dark premium awards page"><br><b>Dark Premium</b> · rounded real-device screen</td>
+<td width="33%"><img src="docs/media/gallery/06-playful.jpg" alt="Playful story with a tilted phone"><br><b>Playful</b> · story, tilted with permission</td>
+</tr>
+<tr>
+<td><img src="docs/media/gallery/03-gradient.jpg" alt="Gradient social post"><br><b>Gradient</b> · 1080×1350 post</td>
+<td><img src="docs/media/gallery/04-editorial.jpg" alt="Editorial news feature"><br><b>Editorial</b> · original rectangle</td>
+<td><img src="docs/media/gallery/proof-1to1.jpg" alt="1:1 proof"><br><b>1:1 proof</b> · pixel-identical export</td>
+</tr>
+<tr>
+<td colspan="3"><img src="docs/media/gallery/05-bento.jpg" alt="Bento overview banner"><br><b>Bento</b> · 1920×1080 overview banner</td>
+</tr>
+<tr>
+<td colspan="3"><img src="docs/media/gallery/08-feature-launch.jpg" alt="Feature launch banner with callouts and a 1:1 magnifier"><br><b>Feature Launch</b> · callouts beside the screen and a 1:1 magnifier</td>
+</tr>
+<tr>
+<td colspan="3"><img src="docs/media/gallery/07-app-store-collection.jpg" alt="Five-page App Store series"><br><b>App Store Collection</b> · five pages, one visual system</td>
+</tr>
+</table>
+
+## Works with
+
+| Client | How it connects | Status |
+|---|---|---|
+| **Claude Code** | Plugin (marketplace) | ✅ Real client test: install, connect, 14 tools, design and export, update, uninstall, reinstall |
+| **Codex** | Plugin (marketplace) | ✅ Real client test with 0.2.0. For 0.3.0 the same command was checked at the protocol level |
+| **ZCode** | Same plugin, via ZCode's Claude Code compatibility | ✅ Real client test: plugin validated, installed, 2 skills and the MCP server registered. Tool calls were checked at the protocol level |
+| **DeepSeek Harness** | `dsh-mcp-client` stdio entry | ✅ Real client test: headless run called the tools |
+| **VS Code / GitHub Copilot** | `code --add-mcp` or `mcp.json` | ⚙️ VS Code accepted the server. Copilot tool calls not tested |
+| **Cursor**, **OpenCode** | `mcp.json` / `opencode.json` | 📄 Matches the official docs. The documented config was checked at the protocol level |
+| Any MCP client with local stdio servers | `npx -y shotluma-design-mcp@0.3.0 serve` | 🔌 Protocol level |
+| Web-only assistants (remote MCP only) | — | Not supported: ShotLuma is a local server |
+
+What each status means, versions tested and evidence: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Install
 
-You need **[Node.js](https://nodejs.org) 20.10 or newer**. Everything else is set up automatically: the plugin downloads its engine on first use, and finds or downloads a browser.
+### Let your AI assistant install it
 
-### Codex
+Paste this into your assistant (Claude Code, Codex, ZCode, Cursor, …):
 
-```bash
-codex plugin marketplace add Aana11/shotluma-design-mcp --ref stable
+```text
+Install ShotLuma Design for me by following https://github.com/Aana11/shotluma-design-mcp/blob/main/INSTALL.md
+Use the native plugin if this app supports one, otherwise add the MCP server. Ask me before
+changing any setting, granting folder access or downloading a browser, then run the test render.
 ```
 
-Then open the plugin directory in Codex, choose the **ShotLuma** marketplace and install **ShotLuma Design**, or install it from the terminal:
+[INSTALL.md](INSTALL.md) tells the assistant how to detect your app, check Node.js and the browser, avoid duplicate setups, and verify everything with a test render.
 
-```bash
-codex plugin add shotluma-design@shotluma
-```
+### Install it yourself
 
-Start a new conversation and say *"Set up ShotLuma Design and run a test render"*.
+You need [Node.js](https://nodejs.org) 20.10 or newer. Then:
 
-### Claude Code
-
-In Claude Code:
-
-```
-/plugin marketplace add https://github.com/Aana11/shotluma-design-mcp.git#stable
-/plugin install shotluma-design@shotluma
-```
-
-Or in a terminal:
+<details open>
+<summary><b>Claude Code</b></summary>
 
 ```bash
 claude plugin marketplace add https://github.com/Aana11/shotluma-design-mcp.git#stable
 claude plugin install shotluma-design@shotluma
 ```
+</details>
 
-Restart Claude Code or start a new session, then ask *"Set up ShotLuma Design and run a test render"*.
-
-`#stable` (Claude Code) and `--ref stable` (Codex) follow tested releases only. Use `beta` for pre-releases, or a tag such as `v0.2.0` to stay on one version.
-
-### First run
-
-The first start downloads the engine package (about 30 MB) into the npm cache. This normally takes 10 to 30 seconds and happens once per version. The bundled **shotluma-setup** skill then:
-
-1. checks Node.js;
-2. reuses an installed Chrome, Edge or Chromium, or downloads Chromium once (about 150 MB, shared by all versions);
-3. creates your design workspace `Documents/ShotLuma`;
-4. renders and exports a small test image;
-5. checks fonts, including Chinese, Japanese and Korean.
-
-You approve each download or command in your assistant as usual. You can also run it yourself:
+<details>
+<summary><b>Codex</b></summary>
 
 ```bash
-npx -y shotluma-design-mcp@0.2.0 setup
+codex plugin marketplace add Aana11/shotluma-design-mcp --ref stable
+codex plugin add shotluma-design@shotluma
 ```
+</details>
 
-If the assistant reports that the ShotLuma server *timed out* on the very first start (slow network), run the command above once, then reconnect: `/mcp` in Claude Code, or start a new Codex session.
+<details>
+<summary><b>ZCode</b></summary>
 
-**Codex: the first conversation after installing may not see the ShotLuma tools.** Codex starts the engine in the background, and the first start downloads it (10 to 30 seconds); a reply written before that finishes says the tools are unavailable. Start a new conversation once, or run the setup command above first. Later starts take about 2 seconds.
+Plugin Marketplace → **Add → Add plugin marketplace** → `Aana11/shotluma-design-mcp`, then install **ShotLuma Design**. ZCode reads the Claude Code plugin directly.
+</details>
 
-### Use it
+<details>
+<summary><b>DeepSeek Harness, Cursor, OpenCode, VS Code / Copilot, other clients</b></summary>
 
-> Use the three screenshots in `Documents/ShotLuma/shots` to make three 1290×2796 App Store images with a calm, minimal style. Keep the screenshots exactly as they are. Show me the layout first, then export PNGs.
+All of them run the same command, `npx -y shotluma-design-mcp@0.3.0 serve`. The config snippet for each one is in [docs/INSTALL-CLIENTS.md](docs/INSTALL-CLIENTS.md).
+</details>
 
-ShotLuma can read and write in the current project folder, in `Documents/ShotLuma`, and in folders you allow. To allow another folder:
+Then ask: *"Set up ShotLuma Design and run a test render."* The first start downloads the engine once (about 30 MB, 10–40 seconds). To get that out of the way first, run:
 
 ```bash
-npx -y shotluma-design-mcp@0.2.0 allow "D:\Designs\Spring campaign"
+npx -y shotluma-design-mcp@0.3.0 setup
 ```
 
-## Update
+## Try it
 
-| Client | Command |
-|---|---|
-| Codex | `codex plugin marketplace upgrade shotluma`, then update ShotLuma Design in the plugin directory if Codex offers it |
-| Claude Code | `/plugin marketplace update shotluma`, then `/plugin update shotluma-design@shotluma` (or `claude plugin update shotluma-design@shotluma`), then restart |
+> Use the screenshots in `Documents/ShotLuma/shots` to make five 1290×2796 App Store images. Suggest a few styles first and show me quick previews. Keep the screenshots exactly as they are.
 
-An update switches the plugin to a new pinned engine version. It never touches your projects, exports, allowed folders or the browser cache, and the browser is not downloaded again. Ask *"which ShotLuma version is running?"* to check (`get_server_info`).
+> 用 `文档/ShotLuma/shots` 里的截图做一张 1920×1080 的发布横幅：深色背景、左侧大标题、右侧手机，旁边加两个功能标注。
 
-**Roll back or pin a version:** remove the marketplace and add it again with a tag, for example `--ref v0.2.0` in Codex or `…shotluma-design-mcp.git#v0.2.0` in Claude Code. A project saved by a newer engine shows `SCHEMA_TOO_NEW` in an older one; update the plugin rather than editing `design.json`.
+> Make a 1080×1350 Instagram post from these two screenshots. You decide the style, just generate it.
 
-## Uninstall
+> Open the project from last week, change the headline on page 3 and export again.
 
-| Client | Command |
-|---|---|
-| Codex | Uninstall ShotLuma Design in the plugin directory, or `codex plugin remove shotluma-design@shotluma`, then `codex plugin marketplace remove shotluma` |
-| Claude Code | `/plugin uninstall shotluma-design@shotluma` (or `claude plugin uninstall …`), then `/plugin marketplace remove shotluma` |
+More prompts, and the exact prompt behind each gallery case: [examples/gallery](examples/gallery/README.md).
 
-Uninstalling removes the plugin and its tools. It does **not** delete your projects, exports, imported screenshots or `Documents/ShotLuma`. To remove everything else as well, delete the user config folder (see [file locations](docs/REFERENCE.md#file-locations)) and, if no other tool uses it, the `ms-playwright` browser cache. If you reinstall later, your existing projects open as before.
+## Update, privacy and FAQ
 
-## Requirements
+- **Update:** Claude Code `claude plugin marketplace update shotluma` then `claude plugin update shotluma-design@shotluma`. Codex `codex plugin marketplace upgrade shotluma`. For other clients, change the pinned version in the config. Updates never touch your projects. [All clients →](docs/INSTALL-CLIENTS.md#update-and-uninstall)
+- **Uninstall:** removes the plugin or server, never your projects, exports or `Documents/ShotLuma`.
+- **Privacy:** ShotLuma reads and writes only in folders you allow (your project folder, `Documents/ShotLuma`, folders you grant). It opens no network port and sends nothing anywhere. Your assistant's AI model may be remote, so ShotLuma returns no images to it unless you ask, and full screenshots only with your consent.
+- **Which version am I on?** Ask *"which ShotLuma version is running?"*
 
-| | |
-|---|---|
-| Node.js | 20.10 or newer (`node --version`) |
-| Browser | Installed Chrome / Edge / Chromium, or Chromium downloaded by setup |
-| OS | Windows, macOS, Linux (x64 and arm64 where Node, sharp and Chromium are available). See [compatibility](#compatibility) |
-| Disk | ~30 MB engine (npm cache) + ~150 MB Chromium if downloaded |
-| Network | Only for the first download of the engine and Chromium. Afterwards it works offline |
-| Fonts | System fonts, or font files you import. CJK text needs a CJK font (for example Microsoft YaHei, PingFang SC or Noto Sans CJK) |
+<details>
+<summary><b>FAQ</b></summary>
 
-## Standalone MCP server (any client)
+**Does it use an image model?** No. Your assistant decides the design. ShotLuma renders it deterministically in a headless browser, the same way every time.
 
-The engine is on npm as [`shotluma-design-mcp`](https://www.npmjs.com/package/shotluma-design-mcp) and speaks MCP over stdio:
+**Can I tilt the phone, crop a screenshot or put text over it?** Yes, if you say so. These changes are blocked by default. When you ask for one, the assistant records your permission with your words in the project.
 
-```json
-{
-  "mcpServers": {
-    "shotluma-design": {
-      "command": "npx",
-      "args": ["-y", "shotluma-design-mcp@0.2.0"]
-    }
-  }
-}
-```
+**Can I use my brand fonts and colors?** Yes: import font files, or give a brand file (`examples/brand.example.json`). The style library sets no brand colors or fonts of its own.
 
-- Pin an exact version as shown (recommended), or use `@latest` (stable) or `@beta` (pre-releases).
-- Add `"--allow", "/path/to/folder"` to the args to allow folders without `allow`.
-- On Windows, clients that cannot start `npx` directly need `"command": "cmd", "args": ["/c", "npx", "-y", "shotluma-design-mcp@0.2.0"]`.
-- Codex `config.toml` equivalent: `[mcp_servers.shotluma-design]` with `command = "npx"`, `args = ["-y", "shotluma-design-mcp@0.2.0"]` and `startup_timeout_sec = 180`.
-- Do not configure the standalone server and the plugin at the same time, or every tool appears twice.
+**Is there a default style?** No. Styles are suggestions. The assistant derives colors and type from your product and request, and saves the agreed direction in the project.
 
-## Troubleshooting
-
-| Symptom | Fix |
-|---|---|
-| ShotLuma tools do not appear | Start a new session after installing (in Codex the very first conversation can start before the engine has finished downloading). Check `node --version` (≥ 20.10). Ask the assistant to run the shotluma-setup skill |
-| Server *timed out* on first start | Run `npx -y shotluma-design-mcp@0.2.0 setup` once, then reconnect (`/mcp` in Claude Code, new session in Codex) |
-| `BROWSER_NOT_FOUND` | Run `setup` (downloads Chromium), or install Chrome/Edge, or set `SHOTLUMA_BROWSER_PATH` |
-| Linux: browser fails to start | `sudo npx playwright-core install-deps chromium` installs the system libraries Chromium needs |
-| `PATH_NOT_ALLOWED` | Put files in `Documents/ShotLuma` or the current project, or run `allow "<folder>"`, then start a new session |
-| Chinese/Japanese/Korean text shows boxes or another font | Install a CJK font, or import one into the project (`purpose: "font"`) |
-| Tools appear twice | Remove the standalone `shotluma-design` MCP entry from the client's MCP config and keep the plugin |
-| Anything else | `npx -y shotluma-design-mcp@0.2.0 doctor` prints a full diagnosis. Please include its output in [issues](https://github.com/Aana11/shotluma-design-mcp/issues) |
-
-More error codes are covered in the [reference](docs/REFERENCE.md).
-
-## Files and privacy
-
-- ShotLuma reads and writes **only** in allowed folders: the folder your assistant works in, `Documents/ShotLuma`, folders you grant with `allow`, and roots your client announces. It never gets your whole disk or home folder by default, and links pointing outside allowed folders are refused.
-- Imported files are **copied** into the project. Your originals are never modified.
-- The engine opens no network port and sends nothing anywhere. Network access is used only by npm (engine download) and setup (Chromium download).
-- **Your AI model may not be local.** ShotLuma returns no image content unless asked. A full, unmasked preview is returned only with your explicit consent, because the assistant may send images to a remote model.
-- Plugin updates and uninstalls never delete your projects, exports or settings. See [file locations](docs/REFERENCE.md#file-locations).
-
-## Versions and compatibility
-
-ShotLuma follows [Semantic Versioning](https://semver.org): **major** = incompatible changes, **minor** = new compatible features, **patch** = fixes, `-beta.N` = pre-release. The plugin, its engine (npm), the marketplace entry and the GitHub Release always share one version. The plugin runs exactly the engine version it was released with, never an implicit "latest".
-
-| Engine | Project format (`schemaVersion`) | Node.js |
-|---|---|---|
-| 0.1.x – 0.2.x | 1 | ≥ 20.10 |
-
-Newer engines open older projects. Older engines refuse newer projects with `SCHEMA_TOO_NEW` instead of damaging them. See the [CHANGELOG](CHANGELOG.md).
-
-### Compatibility
-
-| Platform | Status |
-|---|---|
-| Windows 11 x64, Node 24, Codex CLI 0.167 | Verified with the published 0.2.0: marketplace from GitHub `stable`, plugin install, MCP tools, render and PNG export (see [test report](docs/TEST_REPORT.md)) |
-| Windows 11 x64, Node 24, Claude Code 2.1 | Verified: install from GitHub `stable` with the published 0.2.0; install, update, uninstall and reinstall, MCP, render and export in a local release rehearsal |
-| Linux x64 (Node 20, 22), macOS arm64, Windows x64 (CI) | Covered by the CI matrix: unit, rendering fidelity, MCP stdio, clean install of the npm tarball with PNG export. Not manually verified |
-| macOS x64, Linux arm64 | Expected to work (Node, sharp and Chromium support them); not tested |
+**The tools don't show up / the first start timed out.** Run `npx -y shotluma-design-mcp@0.3.0 setup` once and start a new session. More fixes in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+</details>
 
 ## For developers
 
-- [Reference](docs/REFERENCE.md): tools, project format, protection model, CLI, configuration, file locations
-- [Development and release process](docs/RELEASING.md): build, test, versioning, publishing, rollback
-- [Test report](docs/TEST_REPORT.md): what was verified, and how
+- [Reference](docs/REFERENCE.md): MCP tools, project format, protection model, CLI, configuration, file locations
+- [Client setup](docs/INSTALL-CLIENTS.md) · [Compatibility](docs/COMPATIBILITY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+- [Registries and directories](docs/REGISTRY.md): MCP Registry `server.json`, Glama, Smithery, PulseMCP
+- [Release process](docs/RELEASING.md) · [Test report](docs/TEST_REPORT.md) · [Changelog](CHANGELOG.md)
+- [`llms.txt`](llms.txt) for AI agents
 
 ```bash
 git clone https://github.com/Aana11/shotluma-design-mcp.git && cd shotluma-design-mcp
 npm ci && npm run build
-npx playwright-core install chromium   # skip if Chrome/Edge is installed
 npm test && npm run check:version && npm run check:plugin && npm run test:package
+npm run gallery        # rebuild the gallery with the engine
 ```
 
-Repository layout: `src/` engine and MCP server · `plugins/shotluma-design/` the plugin (Codex and Claude Code manifests, `.mcp.json`, skills, icons) · `.agents/plugins/marketplace.json` Codex marketplace · `.claude-plugin/marketplace.json` Claude Code marketplace · `scripts/` version sync, validation, packaging, end-to-end test · `.github/workflows/` CI and release.
+## License and credits
 
-## License
+MIT, see [LICENSE](LICENSE). The README images rendered from 番迹 screenshots are **not** MIT: see [ASSET_LICENSES.md](ASSET_LICENSES.md#fanji-readme-images).
 
-MIT. See [LICENSE](LICENSE), [NOTICE](NOTICE) (upstream attribution), [ASSET_LICENSES.md](ASSET_LICENSES.md) and, in the npm package, `dist/THIRD_PARTY_LICENSES.txt` (bundled dependencies).
+ShotLuma Design is an independent derivative of [Shotluma](https://github.com/realZachi/shotluma) (MIT) and is not an official Shotluma product. Upstream attribution is in [NOTICE](NOTICE). Bundled dependency licenses ship in the npm package as `dist/THIRD_PARTY_LICENSES.txt`.

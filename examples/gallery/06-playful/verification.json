@@ -1,0 +1,76 @@
+{
+  "engine": "0.3.0",
+  "platform": "win32 x64",
+  "generatedAt": "2026-11-30T15:17:04.185Z",
+  "sources": [
+    {
+      "file": "fanji/character.png",
+      "assetId": "as_3vhm10qx",
+      "bytes": 1002542,
+      "sha256": "49281ecc8b50799db188aa50ad635caf8788927133ff36856b7a0994a7fa1b58",
+      "projectCopyIdentical": true
+    }
+  ],
+  "grants": [
+    {
+      "asset": "character",
+      "effect": "rotation",
+      "authorization": "User: \"Tilt the phone a little for a playful look\""
+    },
+    {
+      "asset": "character",
+      "effect": "cornerRadius",
+      "authorization": "User: \"real rounded screen corners are fine\""
+    }
+  ],
+  "placements": [
+    {
+      "pageId": "pg_006gjgkk",
+      "layerId": "phone",
+      "displayScale": 0.44,
+      "screenDisplay": "rounded",
+      "screenCornerRadius": 77.76,
+      "rotation": -6
+    }
+  ],
+  "fidelity": [
+    {
+      "pageId": "pg_006gjgkk",
+      "layerId": "phone",
+      "assetId": "as_3vhm10qx",
+      "occlusion": {
+        "comparedPixels": 708902,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    }
+  ],
+  "validation": {
+    "errors": 0,
+    "warnings": 0,
+    "suggestions": 0,
+    "info": 2
+  },
+  "exportReady": true,
+  "exports": [
+    {
+      "file": "01-快拍-1080x1920.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "652034be855a008a9a06f9899be1e0d751728b64b5dd44e30917d90b6ff5c45c"
+    }
+  ],
+  "notes": [
+    "sources: the project assets are byte-identical copies of the source files (SHA-256 recorded).",
+    "fidelity.occlusion: every fully opaque pixel of the isolated screenshot render is identical in the final image, i.e. nothing was painted over it.",
+    "fidelity.source \"exact\": 1:1 placement, exported pixels equal the decoded source file. \"resampled\": uniform scaling, compared with a Lanczos resample by PSNR. \"skipped\" (device screens): sub-pixel frame placement, covered by the occlusion check only.",
+    "Scaled or rounded screens are resampled and may have corner pixels cut (\"rounded\"); they are not claimed to be pixel-identical to the source.",
+    "Export SHA-256 values depend on the platform fonts and Chromium build used."
+  ]
+}

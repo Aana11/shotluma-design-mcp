@@ -1,0 +1,194 @@
+[
+  {
+    "slug": "01-minimal",
+    "title": "Minimal — App Store hero",
+    "titleZh": "极简 — 应用商店首图",
+    "styles": [
+      "minimal"
+    ],
+    "pages": 1,
+    "size": "1290×2796",
+    "media": "01-minimal.jpg",
+    "exportReady": true,
+    "protectedLayers": 1,
+    "occlusionPass": true,
+    "sourceModes": [
+      "skipped"
+    ],
+    "grants": []
+  },
+  {
+    "slug": "02-dark-premium",
+    "title": "Dark Premium — annual awards",
+    "titleZh": "暗色高级 — 年度年鉴",
+    "styles": [
+      "premium"
+    ],
+    "pages": 1,
+    "size": "1290×2796",
+    "media": "02-dark-premium.jpg",
+    "exportReady": true,
+    "protectedLayers": 1,
+    "occlusionPass": true,
+    "sourceModes": [
+      "skipped"
+    ],
+    "grants": [
+      "cornerRadius"
+    ]
+  },
+  {
+    "slug": "03-gradient",
+    "title": "Gradient — social post",
+    "titleZh": "渐变 — 社交媒体帖子",
+    "styles": [
+      "bold",
+      "playful"
+    ],
+    "pages": 1,
+    "size": "1080×1350",
+    "media": "03-gradient.jpg",
+    "exportReady": true,
+    "protectedLayers": 2,
+    "occlusionPass": true,
+    "sourceModes": [
+      "skipped"
+    ],
+    "grants": []
+  },
+  {
+    "slug": "04-editorial",
+    "title": "Editorial — news feature",
+    "titleZh": "编辑排版 — 资讯功能图",
+    "styles": [
+      "editorial"
+    ],
+    "pages": 1,
+    "size": "1080×1350",
+    "media": "04-editorial.jpg",
+    "exportReady": true,
+    "protectedLayers": 1,
+    "occlusionPass": true,
+    "sourceModes": [
+      "skipped"
+    ],
+    "grants": []
+  },
+  {
+    "slug": "05-bento",
+    "title": "Bento — feature overview banner",
+    "titleZh": "Bento 便当格 — 功能概览横幅",
+    "styles": [
+      "minimal",
+      "tech"
+    ],
+    "pages": 1,
+    "size": "1920×1080",
+    "media": "05-bento.jpg",
+    "exportReady": true,
+    "protectedLayers": 2,
+    "occlusionPass": true,
+    "sourceModes": [
+      "skipped"
+    ],
+    "grants": []
+  },
+  {
+    "slug": "06-playful",
+    "title": "Playful — story format",
+    "titleZh": "活力创意 — 竖版快拍",
+    "styles": [
+      "playful"
+    ],
+    "pages": 1,
+    "size": "1080×1920",
+    "media": "06-playful.jpg",
+    "exportReady": true,
+    "protectedLayers": 1,
+    "occlusionPass": true,
+    "sourceModes": [
+      "skipped"
+    ],
+    "grants": [
+      "rotation",
+      "cornerRadius"
+    ]
+  },
+  {
+    "slug": "07-app-store-collection",
+    "title": "App Store Collection — 5-page series",
+    "titleZh": "应用商店套图 — 5 页系列",
+    "styles": [
+      "minimal",
+      "soft"
+    ],
+    "pages": 5,
+    "size": "1290×2796",
+    "media": "07-app-store-collection.jpg",
+    "exportReady": true,
+    "protectedLayers": 5,
+    "occlusionPass": true,
+    "sourceModes": [
+      "skipped"
+    ],
+    "grants": []
+  },
+  {
+    "slug": "08-feature-launch",
+    "title": "Feature Launch — annotated banner with a 1:1 magnifier",
+    "titleZh": "新功能发布 — 带标注与 1:1 放大镜的横幅",
+    "styles": [
+      "tech",
+      "bold"
+    ],
+    "pages": 1,
+    "size": "1920×1080",
+    "media": "08-feature-launch.jpg",
+    "exportReady": true,
+    "protectedLayers": 2,
+    "occlusionPass": true,
+    "sourceModes": [
+      "skipped"
+    ],
+    "grants": [
+      "crop"
+    ]
+  },
+  {
+    "slug": "proof-1to1",
+    "title": "1:1 placement proof",
+    "titleZh": "1:1 像素证明",
+    "styles": [
+      "minimal"
+    ],
+    "pages": 1,
+    "size": "1500×3060",
+    "media": "proof-1to1.jpg",
+    "exportReady": true,
+    "protectedLayers": 1,
+    "occlusionPass": true,
+    "sourceModes": [
+      "exact"
+    ],
+    "grants": []
+  },
+  {
+    "slug": "social-preview",
+    "title": "Social preview",
+    "titleZh": "社交预览图",
+    "styles": [
+      "minimal",
+      "tech"
+    ],
+    "pages": 1,
+    "size": "1280×640",
+    "media": "social-preview.jpg",
+    "exportReady": true,
+    "protectedLayers": 3,
+    "occlusionPass": true,
+    "sourceModes": [
+      "skipped"
+    ],
+    "grants": []
+  }
+]

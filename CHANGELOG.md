@@ -7,6 +7,40 @@ The release workflow publishes the section matching the tag as the GitHub Releas
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
+Design-quality and product release: a visual style system with a user-facing direction workflow, a project-level visual system that later pages reuse, real device screen corners, a real design gallery, AI-assisted installation, verified support for more AI clients, and MCP Registry metadata.
+
+### Added
+- MCP tools `list_projects` (find existing projects in the allowed directories, read-only) and `delete_project` (moves a project to a recoverable `.shotluma-trash` folder; requires the exact project name). `inspect_design` accepts `layerIds` to return just those layers, including their full stored spec.
+- Tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) on every tool, and clearer descriptions that separate `inspect_design` (read data), `render_preview` (look) and `validate_design` (export gate).
+- Design gallery (`examples/gallery/`): eight cases (minimal, dark premium, gradient, editorial, bento, playful, 5-page App Store collection, feature launch with a 1:1 magnifier), a 1:1 pixel proof, an original-vs-export zoom figure and a social preview, all rendered by the engine from unmodified 番迹 app screenshots, with the prompt and `verification.json` per case. The 番迹 screenshots are README material only: they, and the projects that contain copies of them, are not in the repository. `npm run gallery` rebuilds them. MIT demo screens of fictional apps (`examples/gallery/sources/demo/`, `make-sources.ts`).
+- `INSTALL.md` (installation guide for AI assistants), `llms.txt`, `docs/INSTALL-CLIENTS.md`, `docs/COMPATIBILITY.md`, `docs/TROUBLESHOOTING.md`, `docs/REGISTRY.md`.
+- Client support documented and tested: ZCode (reuses the Claude Code plugin unchanged), DeepSeek Harness (`dsh-mcp-client` stdio entry), Cursor, OpenCode, VS Code / GitHub Copilot. `npm run test:clients` launches every documented config against a locally packed engine.
+- Official MCP Registry metadata: `server.json` (`io.github.Aana11/shotluma-design-mcp`, npm/stdio) and `mcpName` in `package.json`. The release workflow publishes it after npm via GitHub OIDC. `check:version` also keeps `server.json`, an optional root `marketplace.json`, `INSTALL.md`, `llms.txt` and `docs/INSTALL-CLIENTS.md` in sync.
+- Visual Style System, separate from layout styles: `minimal`, `premium`, `tech`, `playful`, `editorial`, `soft`, `bold`, each with suitable scenarios, cues, visual traits, color, typography, composition, background, decoration and device guidance, things to avoid, and parameter ranges. Guidance only: no fixed brand colors, fonts, product category or project-wide default look.
+- Direction entry points `auto`, `custom` and `reference`, and a direction workflow shared by the server instructions, guidelines and skill: recommend 2–3 directions when the user has not chosen, optional low-cost previews rendered by the engine, confirm, then build. Plain-text interaction that works in any MCP client.
+- MCP tool `list_visual_styles` (read-only; `ids`, `detail: "summary" | "full"`) and resource `shotluma://visual-styles`.
+- Project `visualSystem` (direction, base styles, status and the user's confirmation, palette roles, typography, background, decoration, device frame + screen display, margins, rules), set with the operation `set_visual_system` (full value, `patch` deep-merge, or `null`) or `create_project {visualSystem}`. Returned by `open_project` and `inspect_design`; `generate_layout` takes colors, fonts and device treatment from it without changing composition.
+- Direction-preview pages: `preview: {direction, label}` on `add_page`, `duplicate_page` and `update_page` (`null` promotes a page). `export_design` skips preview pages unless they are named in `pageIds` and reports them as `skippedPreviewPages`.
+- `render_preview {comparisonSheet: true}`: one labelled side-by-side PNG of the rendered pages in `previews/`; with `returnImage` the sheet is returned as a single image.
+- Device `frameOptions.screenDisplay`: `rectangle` (original rectangle, nothing cut), `preserve` (rounded display, whole screenshot kept; same as the previous default) and `rounded` (real device corners on the screenshot via the clip mechanism; per-corner radii for laptops and browser windows). `generate_layout` accepts `screenDisplay`.
+- Validation: `ROUNDED_DISPLAY_CAPPED` warning when `rounded` is limited by protection (with the exact grant operation to record), `STYLE_FONT_DRIFT` / `STYLE_DEVICE_DRIFT` suggestions when a confirmed visual system is not followed. `inspect_design` reports each device's effective `screenDisplay` and any capped radius.
+
+### Changed
+- README rewritten as a product page (EN + 中文); technical material moved to `docs/`.
+- `LOW_CONTRAST` now measures text against the solid shape directly behind it (for example a tile), not only the page background.
+- Plugin `.mcp.json` also sets `timeoutMs: 180000` (ZCode) next to the Codex timeouts.
+- `LICENSE`: the upstream credit is now a standard copyright line, so GitHub can detect MIT. Attribution in `NOTICE` is unchanged.
+- In clip/rounded mode the display no longer paints a dark fill behind the screenshot, removing a dark fringe around anti-aliased corners on light frames or frameless devices.
+- `shotluma-design` skill, server instructions, guidelines and `design_workflow` prompt describe the direction workflow and screen display modes.
+
+### Fixed
+- `inspect_design` / validation reported a cropped image's scale against the full asset width (a 1:1 crop showed as ×0.48); scale now uses the cropped width.
+
+### Unchanged
+- Project `schemaVersion` stays 1: all new fields are optional and existing projects render identically (`screenCorners` auto/inset/clip behave as in 0.2). Note: a 0.2.x engine that saves a project edited with 0.3 drops the new fields (visual system, preview flags, `screenDisplay`).
+
 ## [0.2.0] - 2026-11-30
 
 Plugin release: ShotLuma Design can now be installed as a Codex plugin or a Claude Code plugin from this repository's marketplace, and the engine is distributed on npm as `shotluma-design-mcp`.
@@ -35,6 +69,7 @@ Plugin release: ShotLuma Design can now be installed as a Codex plugin or a Clau
 ### Added
 - Initial MCP stdio design engine: projects, byte-exact asset import with protection, layout generation, structured operations, local headless rendering, inspection, validation with protected-pixel fidelity checks, PNG/ZIP/project export, CLI.
 
-[Unreleased]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Aana11/shotluma-design-mcp/releases/tag/v0.1.0

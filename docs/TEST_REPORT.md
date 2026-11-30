@@ -1,4 +1,23 @@
-# Test report — 0.2.0 plugin release
+# Test report
+
+## 0.3.0 (pre-release checks, 2026-11-30)
+
+Machine: Windows 11 Pro x64, Node.js 24.16.0. Nothing was published: clients installed 0.3.0 from a local registry serving `npm pack` tarballs. Status levels and the full matrix: [COMPATIBILITY.md](COMPATIBILITY.md).
+
+| Check | Result |
+|---|---|
+| `npm test` (unit, rendering fidelity, MCP stdio) | see the final run in the release notes of this version |
+| Claude Code 2.1.330: `scripts/e2e/plugin-lifecycle.mjs` | 19/19: install, Connected, 14 tools, design + export, `allow`, update 0.3.0 → 0.3.1-e2e.1, one registration, grant kept, old project exported by the new engine, uninstall keeps projects, reinstall |
+| ZCode CLI 0.16.9 (isolated home) | `plugins validate` ✔, `marketplace add` read `.claude-plugin/marketplace.json` ✔, install ✔ (enabled, 0 diagnostics, MCP `plugin:shotluma-design:shotluma-design`, 2 skills). No model run |
+| DeepSeek Harness 0.1.7-rc.2 | `--patch` overlay composed; headless run: the model called `get_server_info` (self-test 320×400 PNG) and `list_visual_styles` (7 styles) |
+| VS Code 1.146 (isolated profile) | `code --add-mcp` → `Added MCP servers: shotluma-design`. Copilot not installed |
+| `scripts/e2e/client-configs.mjs` | 8/8 documented configs launch a working server (14 tools, 7 styles, self-test). First cold `npx` start ≈ 40 s, later ≈ 1.7 s |
+| Gallery (`npm run gallery`) | 10 projects, 15 pages exported through the integrity gate, 0 errors; every protected layer passes the occlusion proof; 1:1 proof: 0 of 3,759,360 pixels differ from the source |
+| Codex | Not re-run: the Codex CLI on this machine is missing its native package. Last real-client result: 0.2.0 below |
+
+---
+
+# 0.2.0 plugin release
 
 Date: 2026-11-30. Machine: Windows 11 Pro x64 (10.0.26300), Node.js 24.16.0, npm 12.0.2, Claude Code 2.1.330, Codex CLI 0.167.0-alpha.3.2, Playwright Chromium 1234.
 

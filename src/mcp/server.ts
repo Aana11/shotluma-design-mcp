@@ -4,9 +4,10 @@
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { ASSET_PURPOSES, DEVICE_FRAMES } from '../engine/schema.js'
+import { ASSET_PURPOSES, DEVICE_FRAMES, SCREEN_DISPLAYS, VISUAL_STYLE_IDS } from '../engine/schema.js'
 import { DesignError } from '../errors.js'
 import { DESIGN_GUIDELINES, OPERATIONS_REFERENCE, SERVER_INSTRUCTIONS } from '../guidelines/guidelines.js'
+import { listVisualStyles } from '../style/visual-styles.js'
 import { LAYOUT_STYLES } from '../layout/layouts.js'
 import { log } from '../log.js'
 import type { DesignService } from '../service/design-service.js'
@@ -51,7 +52,7 @@ export function createMcpServer(service: DesignService): McpServer {
 
   server.registerTool('create_project', {
     title: 'Create design project',
-    description: 'Create a local design project folder (design.json + assets/ + previews/ + exports/). Give one canvas size (width/height) or several pages. An optional brand configuration (object or path to brand.json) applies to this project only.',
+    description: 'Start a NEW design: creates a project folder (design.json + assets/ + previews/ + exports/) with one canvas (width/height) or several pages. Fails if the folder already holds a project (use open_project). Optional brand (object or brand.json path) and visual system apply to this project only. Next: import_assets.',
     inputSchema: {
       name: z.string().min(1).max(120),
       directory: z.string().min(1).describe('Project folder to create (inside an allowed directory). Must not already contain design.json.'),
@@ -59,14 +60,37 @@ export function createMcpServer(service: DesignService): McpServer {
       height: z.number().int().optional().describe('Canvas height in px for a single initial page.'),
       pages: z.array(pageSpec).optional().describe('Initial pages (overrides width/height).'),
       brand: z.union([z.record(z.string(), z.unknown()), z.string()]).optional().describe('Brand object {name, colors, fonts, style, notes} or a path to a brand.json file.'),
+      visualSystem: z.record(z.string(), z.unknown()).optional().describe('Optional visual system to save right away (same shape as apply_operations → set_visual_system). Usually chosen with the user after import.'),
     },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, (args) => run('create_project', () => service.createProject(args)))
+
+  server.registerTool('list_projects', {
+    title: 'List design projects',
+    description: 'Find existing design projects (folders containing design.json) in the allowed directories, newest first, with name, path, page/asset counts, revision and saved visual system. Read-only and cheap: does not validate assets. Use it when the user refers to an earlier design without giving a path; then open_project the chosen projectPath.',
+    inputSchema: {
+      root: z.string().optional().describe('Only search this folder (inside an allowed directory). Default: every allowed directory.'),
+      maxDepth: z.number().int().min(0).max(6).optional().describe('Folder depth to search below each root (default 3).'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (args) => run('list_projects', () => service.listProjects(args)))
 
   server.registerTool('open_project', {
     title: 'Open design project',
-    description: 'Open an existing project: validates design.json against the schema, checks every asset file exists and matches its recorded SHA-256, and returns pages, assets and brand.',
+    description: 'Open an EXISTING project by path (or session id) before editing it: validates design.json, checks every asset file exists and matches its recorded SHA-256, and returns pages, assets, brand and the saved visual system. Read-only. Use list_projects to find a path.',
     inputSchema: { project: projectRef },
+    annotations: { readOnlyHint: true, openWorldHint: false },
   }, (args) => run('open_project', () => service.openProject(args)))
+
+  server.registerTool('delete_project', {
+    title: 'Move project to trash',
+    description: 'Move a whole project folder into a ".shotluma-trash" folder next to it. Recoverable (move it back); nothing is permanently deleted. Only when the user explicitly asks to delete a project: confirm must repeat the project name exactly, and allowed root folders are never moved.',
+    inputSchema: {
+      project: projectRef,
+      confirm: z.string().min(1).describe('The exact project name, after the user confirmed the deletion.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, (args) => run('delete_project', () => service.deleteProject(args)))
 
   server.registerTool('import_assets', {
     title: 'Import local assets',
@@ -81,17 +105,29 @@ export function createMcpServer(service: DesignService): McpServer {
         fontFamily: z.string().max(120).optional().describe('CSS family name to register a font under.'),
       })).min(1),
     },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, (args) => run('import_assets', () => service.importAssets(args)))
 
   server.registerTool('list_layout_styles', {
     title: 'List layout styles',
     description: 'List the optional composition starting points, device frames and composition notes. They are suggestions, not templates: apply_operations can build any layout.',
     inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: false },
   }, () => run('list_layout_styles', () => service.listLayoutStyles()))
+
+  server.registerTool('list_visual_styles', {
+    title: 'List visual styles',
+    description: 'Visual style library (the look, not the composition): minimal, premium, tech, playful, editorial, soft, bold — each with suitable scenarios, visual traits, color, typography, composition, background, decoration and device guidance, things to avoid, and parameter ranges. Also returns the auto / custom / reference direction entry points and the direction workflow (recommend 2–3, optional low-cost previews, confirm, save with set_visual_system). Guidance only: no fixed brand colors, fonts or product look.',
+    inputSchema: {
+      ids: z.array(z.enum(VISUAL_STYLE_IDS)).optional().describe('Only these styles (default all).'),
+      detail: z.enum(['summary', 'full']).optional().describe('summary = names, scenarios and cues only (cheap, for recommending); full = complete specs (default).'),
+    },
+    annotations: { readOnlyHint: true },
+  }, (args) => run('list_visual_styles', () => service.listVisualStyles(args)))
 
   server.registerTool('generate_layout', {
     title: 'Generate layout variants',
-    description: 'Compute one or more editable layout variants (operations for apply_operations) for a canvas and a set of screenshots. Pure geometry: no remote model, no pixel generation. Placements keep protected screenshots fully visible, upright and unobstructed unless the user granted otherwise. Optionally apply a variant directly to a page.',
+    description: 'Compute one or more editable layout variants (operations for apply_operations) for a canvas and a set of screenshots. Pure geometry: no remote model, no pixel generation. Colors, fonts and device treatment come from the saved visualSystem (else brand, else neutral placeholders); composition is decided here. Placements keep protected screenshots fully visible, upright and unobstructed unless the user granted otherwise. Optionally apply a variant directly to a page.',
     inputSchema: {
       project: projectRef.optional().describe('Project whose assets/brand to use (required to resolve asset ids).'),
       pageId: z.string().optional().describe('Target page; its canvas size is used when width/height are omitted.'),
@@ -106,9 +142,11 @@ export function createMcpServer(service: DesignService): McpServer {
       text: z.object({ headline: z.string().optional(), subheadline: z.string().optional() }).optional().describe('Copy to place; placeholders otherwise.'),
       frame: z.enum(['auto', ...DEVICE_FRAMES]).optional().describe('Device frame (default: chosen per screenshot aspect).'),
       frameColor: z.string().optional(),
+      screenDisplay: z.enum(SCREEN_DISPLAYS).optional().describe('Screen presentation: rectangle (original rectangle), preserve (rounded display, whole screenshot kept; default), rounded (real device corners on the screenshot; needs the cornerRadius grant on protected screenshots). Default: the saved visualSystem.device.screenDisplay.'),
       brand: z.union([z.record(z.string(), z.unknown()), z.string()]).optional().describe('Override the project brand for this call.'),
       apply: z.object({ variant: z.number().int().min(1), mode: z.enum(['replace', 'append']) }).optional().describe('Apply this variant to pageId (replace clears the page first).'),
     },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   }, (args) => run('generate_layout', () => service.generateLayout(args as Parameters<DesignService['generateLayout']>[0])))
 
   server.registerTool('apply_operations', {
@@ -119,28 +157,33 @@ export function createMcpServer(service: DesignService): McpServer {
       operations: z.array(z.object({ op: z.string() }).passthrough()).min(1).describe('Ordered operations; see the tool description for every op and layer field.'),
       expectedRevision: z.number().int().optional().describe('Fail if the project revision differs (optimistic locking).'),
     },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   }, (args) => run('apply_operations', () => service.applyOperations(args)))
 
   server.registerTool('inspect_design', {
     title: 'Inspect design',
-    description: 'Read the current design: canvas, layer tree in paint order, real (browser-measured) bounds, text line counts and overflow, font usage, overlaps, screenshot display scale and asset status, plus validation issues. Measures with a layout render that never includes protected pixels.',
+    description: 'READ the design as structured data (no image file is written): layer tree in paint order with browser-measured bounds, text lines and overflow, fonts, overlaps, screenshot scale and screen display, issues. Use it to decide the next edit; pass layerIds to fetch just those layers (including their full stored spec for update_layer). To SEE the design use render_preview; to decide whether it may be exported use validate_design.',
     inputSchema: {
       project: projectRef,
       pageId: z.string().optional().describe('One page; default all pages.'),
+      layerIds: z.array(z.string()).optional().describe('Only these layers (searched on pageId or every page): measured info, stored spec, their overlaps and issues.'),
       measure: z.boolean().optional().describe('Measure in the renderer (default true). false = geometric estimates only.'),
     },
+    annotations: { readOnlyHint: true, openWorldHint: false },
   }, (args) => run('inspect_design', () => service.inspectDesign(args)))
 
   server.registerTool('render_preview', {
     title: 'Render preview',
-    description: 'Render pages with the same local renderer used for export, save the PNGs to the project previews/ folder and return their paths, measurements, font report and validation issues. By default NO image content is returned. returnImage "layout" returns a preview with protected screenshots/logos replaced by placeholders. returnImage "full" returns the complete image and requires userConsent quoting the user, because a local MCP server does not mean the client or its model is local: returned images may be uploaded to a remote model.',
+    description: 'Make a PICTURE of the pages: renders with the exact export renderer, saves PNGs to previews/ and returns their paths (plus measurements and issues). Use it to look at a draft, to show the user, or to compare direction previews (comparisonSheet). Not an export and not the quality gate. By default NO image content is returned. returnImage "layout" returns a preview with protected screenshots/logos replaced by placeholders. returnImage "full" returns the complete image and requires userConsent quoting the user, because a local MCP server does not mean the client or its model is local: returned images may be uploaded to a remote model.',
     inputSchema: {
       project: projectRef,
       pageIds: z.array(z.string()).optional(),
       mode: z.enum(['full', 'layout']).optional().describe('What the saved preview file shows (default full).'),
       returnImage: z.enum(['none', 'layout', 'full']).optional().describe('Image content returned to the client (default none).'),
       userConsent: z.string().optional().describe('Required for returnImage "full": the user\'s explicit permission in their words.'),
+      comparisonSheet: z.boolean().optional().describe('With 2+ pages: also write one side-by-side comparison PNG (labelled A, B, C… from each page\'s preview label) to previews/, for choosing between visual directions. With returnImage it returns that single sheet instead of one image per page.'),
     },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async (args) => {
     let images: Awaited<ReturnType<DesignService['renderPreview']>>['images'] = []
     const result = await run('render_preview', async () => {
@@ -158,17 +201,18 @@ export function createMcpServer(service: DesignService): McpServer {
 
   server.registerTool('validate_design', {
     title: 'Validate design',
-    description: 'Quality gate: schema and references, asset existence and SHA-256 integrity, protected content (stretch, crop, rotation, occlusion, opacity — including a pixel comparison against an isolated reference render), text clipping/overflow/overlap, font availability, empty zones and contrast. Issues are graded error (blocks export) / warning / suggestion / info. Intentional decorative bleed is not an error.',
+    description: 'GATE before export: answers "may this be exported?" with exportReady and graded issues (error blocks export / warning / suggestion / info). Checks asset existence and SHA-256, protected content (stretch, crop, rotation, occlusion, opacity, with a pixel comparison against an isolated reference render), text clipping/overflow/overlap, fonts, empty zones, contrast and visual-system consistency. Slower than inspect_design; writes nothing.',
     inputSchema: {
       project: projectRef,
       pageIds: z.array(z.string()).optional(),
       pixelCheck: z.boolean().optional().describe('Run the protected-pixel comparison (default true).'),
     },
+    annotations: { readOnlyHint: true, openWorldHint: false },
   }, (args) => run('validate_design', () => service.validateDesign(args)))
 
   server.registerTool('export_design', {
     title: 'Export design',
-    description: 'Export pages as exact-size PNGs, a ZIP of them, and/or a re-editable project copy. Runs the integrity gate (asset hashes, protected-pixel fidelity) first and refuses on errors. Writes to a new timestamped folder under exports/ unless outputDir is given; never overwrites files unless overwrite is true (only when the user asked).',
+    description: 'Deliver the final files: exact-size PNGs, a ZIP of them, and/or a re-editable project copy. Runs the integrity gate (asset hashes, protected-pixel fidelity) first and refuses on errors. Direction-preview pages are skipped unless named in pageIds. Writes to a new timestamped folder under exports/ unless outputDir is given; never overwrites files unless overwrite is true (only when the user asked).',
     inputSchema: {
       project: projectRef,
       pageIds: z.array(z.string()).optional().describe('Pages to export (default all).'),
@@ -178,6 +222,7 @@ export function createMcpServer(service: DesignService): McpServer {
       verifyFidelity: z.boolean().optional().describe('Pixel-verify protected layers (default true).'),
       zipName: z.string().max(80).optional(),
     },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, (args) => run('export_design', () => service.exportDesign(args)))
 
   server.registerTool('get_server_info', {
@@ -194,6 +239,8 @@ export function createMcpServer(service: DesignService): McpServer {
 
   server.registerResource('guidelines', 'shotluma://guidelines', { title: 'Design guide', description: 'Composition, copy, typography, series consistency and protection rules.', mimeType: 'text/markdown' },
     async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: DESIGN_GUIDELINES }] }))
+  server.registerResource('visual-styles', 'shotluma://visual-styles', { title: 'Visual style library', description: 'Generic visual styles, direction entry points (auto/custom/reference) and the direction workflow, as JSON.', mimeType: 'application/json' },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(listVisualStyles(), null, 1) }] }))
   server.registerResource('operations', 'shotluma://operations', { title: 'Operation reference', description: 'Every apply_operations op and layer field.', mimeType: 'text/markdown' },
     async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: OPERATIONS_REFERENCE }] }))
 
@@ -204,7 +251,7 @@ export function createMcpServer(service: DesignService): McpServer {
   }, ({ request }) => ({
     messages: [{
       role: 'user',
-      content: { type: 'text', text: `${DESIGN_GUIDELINES}\n\n---\nTask: ${request}\n\nUse the shotluma-design tools: create_project, import_assets, generate_layout or free apply_operations, render_preview, inspect_design/validate_design, targeted fixes, export_design. Keep screenshots unaltered.` },
+      content: { type: 'text', text: `${DESIGN_GUIDELINES}\n\n---\nTask: ${request}\n\nUse the shotluma-design tools: create_project/open_project, import_assets, list_visual_styles → agree a visual direction with the user (skip if they already chose one or asked to generate directly) → set_visual_system, generate_layout or free apply_operations, render_preview, inspect_design/validate_design, targeted fixes, export_design. Keep screenshots unaltered.` },
     }],
   }))
 

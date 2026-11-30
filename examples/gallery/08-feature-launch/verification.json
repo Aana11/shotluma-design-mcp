@@ -1,0 +1,95 @@
+{
+  "engine": "0.3.0",
+  "platform": "win32 x64",
+  "generatedAt": "2026-11-30T15:17:21.564Z",
+  "sources": [
+    {
+      "file": "fanji/series.png",
+      "assetId": "as_ayc14y7b",
+      "bytes": 1214822,
+      "sha256": "629421acdfa7c6f8a28d9c8d5038649b2c5665dcf0ec928d61f9d555c93e3f1e",
+      "projectCopyIdentical": true
+    }
+  ],
+  "grants": [
+    {
+      "asset": "series",
+      "effect": "crop",
+      "authorization": "User: \"cropping that one card for the magnifier is fine\""
+    }
+  ],
+  "placements": [
+    {
+      "pageId": "pg_v1f2fobn",
+      "layerId": "phone",
+      "displayScale": 0.29,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    },
+    {
+      "pageId": "pg_v1f2fobn",
+      "layerId": "magnifier",
+      "displayScale": 1,
+      "screenDisplay": "image",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    }
+  ],
+  "fidelity": [
+    {
+      "pageId": "pg_v1f2fobn",
+      "layerId": "phone",
+      "assetId": "as_ayc14y7b",
+      "occlusion": {
+        "comparedPixels": 311600,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    },
+    {
+      "pageId": "pg_v1f2fobn",
+      "layerId": "magnifier",
+      "assetId": "as_ayc14y7b",
+      "occlusion": {
+        "comparedPixels": 160000,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Cropped placement.",
+        "pass": true
+      }
+    }
+  ],
+  "validation": {
+    "errors": 0,
+    "warnings": 0,
+    "suggestions": 0,
+    "info": 0
+  },
+  "exportReady": true,
+  "exports": [
+    {
+      "file": "01-发布-1920x1080.png",
+      "width": 1920,
+      "height": 1080,
+      "sha256": "d16fa5e049ef91cdab6c1e7bb691de1427746c8d550ba45693e411e239edfa2c"
+    }
+  ],
+  "notes": [
+    "sources: the project assets are byte-identical copies of the source files (SHA-256 recorded).",
+    "fidelity.occlusion: every fully opaque pixel of the isolated screenshot render is identical in the final image, i.e. nothing was painted over it.",
+    "fidelity.source \"exact\": 1:1 placement, exported pixels equal the decoded source file. \"resampled\": uniform scaling, compared with a Lanczos resample by PSNR. \"skipped\" (device screens): sub-pixel frame placement, covered by the occlusion check only.",
+    "Scaled or rounded screens are resampled and may have corner pixels cut (\"rounded\"); they are not claimed to be pixel-identical to the source.",
+    "Export SHA-256 values depend on the platform fonts and Chromium build used."
+  ]
+}

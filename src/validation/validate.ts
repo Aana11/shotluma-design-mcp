@@ -9,11 +9,11 @@
 import fs from 'node:fs/promises'
 import { sha256 } from '../assets/inspect.js'
 import {
-  clipPolygon, flattenLayers, intersectionArea, polygonArea, protectedContentPolygon, rectCorners,
+  clipPolygon, deviceGeometryFor, flattenLayers, intersectionArea, polygonArea, protectedContentPolygon, rectCorners,
   type FlatLayer, type Rect,
 } from '../engine/geometry.js'
 import { assetLookup } from '../engine/operations.js'
-import { checkLayerPolicy, effectiveScreenRadius, hasGrant, isProtected, layerAssetId } from '../engine/protection.js'
+import { checkLayerPolicy, hasGrant, isProtected, layerAssetId } from '../engine/protection.js'
 import type { Page, Project } from '../engine/schema.js'
 import type { FontReport, LayerMeasure, RenderOutput } from '../renderer/renderer.js'
 import { resolveInsideProject } from '../security/paths.js'
@@ -162,7 +162,7 @@ export function validatePage(project: Project, page: Page, evidence: PageEvidenc
     }
     // Scale advice (pure geometry).
     const displayedWidth = Math.hypot(polygon[1]!.x - polygon[0]!.x, polygon[1]!.y - polygon[0]!.y)
-    const scale = displayedWidth / Math.max(1, asset.width)
+    const scale = displayedWidth / Math.max(1, asset.width * (flat.layer.type === 'image' ? flat.layer.crop?.width ?? 1 : 1))
     if (asset.mime !== 'image/svg+xml' && scale > 1.02) {
       push({ severity: 'warning', code: 'UPSCALED', message: `${asset.id} is shown at ${(scale * 100).toFixed(0)}% of its native width in layer ${flat.layer.id}; it will look soft. Use a larger source or a smaller placement.`, layerId: flat.layer.id, assetId: asset.id })
     }
@@ -170,8 +170,13 @@ export function validatePage(project: Project, page: Page, evidence: PageEvidenc
       push({ severity: 'suggestion', code: 'SCREENSHOT_SMALL', message: `Screenshot ${asset.id} is only ${displayedWidth.toFixed(0)}px wide; its UI text may be unreadable.`, layerId: flat.layer.id, assetId: asset.id })
     }
     if (flat.layer.type === 'device') {
-      const radius = effectiveScreenRadius(flat, lookup)
-      if (radius > 0) push({ severity: 'info', code: 'SCREEN_CORNER_RADIUS', message: `Screenshot corners of ${flat.layer.id} are clipped with radius ${radius.toFixed(1)}px (clip mode; capped unless the cornerRadius grant exists). The default inset mode rounds the display without cutting the screenshot.`, layerId: flat.layer.id, assetId: asset.id })
+      const g = deviceGeometryFor(flat.layer, lookup)
+      const radius = g.contentRadius
+      if (g.capped && flat.layer.frameOptions.screenDisplay === 'rounded') {
+        push({ severity: 'warning', code: 'ROUNDED_DISPLAY_CAPPED', message: `Device ${flat.layer.id} asks for real device corners (screenDisplay "rounded", ${g.requestedContentRadius.toFixed(1)}px) but protected screenshot ${asset.id} has no cornerRadius grant, so only ${radius.toFixed(1)}px (3%) is cut and the device looks squarer than intended. If the user chose real device corners, record it: set_asset_protection {assetId:"${asset.id}", grant:{effect:"cornerRadius", authorization:"<user's words>"}}. Otherwise use "preserve" (nothing cut) or "rectangle".`, layerId: flat.layer.id, assetId: asset.id })
+      } else if (radius > 0) {
+        push({ severity: 'info', code: 'SCREEN_CORNER_RADIUS', message: `Screenshot corners of ${flat.layer.id} are cut with radius ${radius.toFixed(1)}px (screenDisplay "${g.screenDisplay}"${g.capped ? '; capped unless the cornerRadius grant exists' : ''}). "preserve" rounds the display without cutting the screenshot.`, layerId: flat.layer.id, assetId: asset.id })
+      }
     }
   }
 
@@ -235,14 +240,47 @@ export function validatePage(project: Project, page: Page, evidence: PageEvidenc
   if (visible.length > 0 && gap / page.height > 0.25) {
     push({ severity: 'suggestion', code: 'EMPTY_ZONE', message: `About ${Math.round((gap / page.height) * 100)}% of the canvas height is an uninterrupted empty band. Scale up the hero element, move it, or use the zone for copy.` })
   }
-  if (page.background.type === 'solid') {
-    const bg = luminance(page.background.color)
-    for (const flat of texts) {
-      const layer = flat.layer
-      if (layer.type !== 'text' || layer.box?.fill) continue
-      const fg = luminance(layer.style.color)
-      if (bg !== null && fg !== null && contrast(bg, fg) < 3) {
-        push({ severity: 'suggestion', code: 'LOW_CONTRAST', message: `Text ${layer.id} has a contrast ratio of ${contrast(bg, fg).toFixed(2)}:1 against the background (aim for ≥ 4.5:1, ≥ 3:1 for large headlines).`, layerId: layer.id })
+  // Contrast against what is actually behind the text: the topmost opaque solid shape under its
+  // centre (e.g. a bento tile), else a solid page background. Gradients and images are skipped.
+  for (const flat of texts) {
+    const layer = flat.layer
+    if (layer.type !== 'text' || layer.box?.fill) continue
+    const b = boundsFor(flat, measures)
+    const centre = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+    const under = visible
+      .filter((other) => other.order < flat.order && other.layer.type === 'shape' && ['rect', 'pill', 'ellipse'].includes(other.layer.shape)
+        && other.opacity > 0.999 && Math.abs(other.rotation) < 0.01)
+      .filter((other) => { const o = boundsFor(other, measures); return centre.x >= o.x && centre.x <= o.x + o.width && centre.y >= o.y && centre.y <= o.y + o.height })
+      .at(-1)
+    let behind: string | null = null
+    if (under && under.layer.type === 'shape') behind = typeof under.layer.fill === 'string' ? under.layer.fill : null
+    else if (!under && page.background.type === 'solid') behind = page.background.color
+    if (under && behind === null) continue
+    const bg = behind ? luminance(behind) : null
+    const fg = luminance(layer.style.color)
+    if (bg !== null && fg !== null && contrast(bg, fg) < 3) {
+      push({ severity: 'suggestion', code: 'LOW_CONTRAST', message: `Text ${layer.id} has a contrast ratio of ${contrast(bg, fg).toFixed(2)}:1 against ${under ? `shape ${under.layer.id}` : 'the background'} (aim for ≥ 4.5:1, ≥ 3:1 for large headlines).`, layerId: layer.id })
+    }
+  }
+
+  // --- Visual system consistency (advice only) -------------------------------
+  const system = project.visualSystem
+  if (system?.status === 'confirmed' && !page.preview) {
+    const firstFamily = (list: string) => list.split(',')[0]!.trim().replace(/^["']|["']$/g, '').toLowerCase()
+    const families = new Set([system.typography.heading, system.typography.body, system.typography.accent]
+      .filter((role) => role !== undefined).map((role) => firstFamily(role.fontFamily)))
+    if (families.size > 0) {
+      const drift = texts.filter((flat) => flat.layer.type === 'text' && !families.has(firstFamily(flat.layer.style.fontFamily)))
+      if (drift.length > 0) {
+        push({ severity: 'suggestion', code: 'STYLE_FONT_DRIFT', message: `Text ${drift.map((flat) => flat.layer.id).join(', ')} uses fonts outside the saved visual system (${[...families].join(', ')}). Keep the series consistent, or update the system with set_visual_system if the user changed direction.` })
+      }
+    }
+    const wanted = system.device?.screenDisplay
+    if (wanted) {
+      const devices = visible.filter((flat) => flat.layer.type === 'device' && flat.layer.assetId)
+      const off = devices.filter((flat) => flat.layer.type === 'device' && deviceGeometryFor(flat.layer, lookup).screenDisplay !== wanted)
+      if (off.length > 0) {
+        push({ severity: 'suggestion', code: 'STYLE_DEVICE_DRIFT', message: `Device ${off.map((flat) => flat.layer.id).join(', ')} does not use the visual system's screen display "${wanted}" (frameOptions.screenDisplay).` })
       }
     }
   }

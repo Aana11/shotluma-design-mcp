@@ -1,0 +1,65 @@
+{
+  "engine": "0.3.0",
+  "platform": "win32 x64",
+  "generatedAt": "2026-11-30T15:16:49.730Z",
+  "sources": [
+    {
+      "file": "fanji/discover.png",
+      "assetId": "as_3obwccuc",
+      "bytes": 2010837,
+      "sha256": "8d9ee97971811fbd93f96bccaf2f02b7be6addc8c981342341136166df5cc040",
+      "projectCopyIdentical": true
+    }
+  ],
+  "grants": [],
+  "placements": [
+    {
+      "pageId": "pg_e4oqtxux",
+      "layerId": "phone",
+      "displayScale": 0.62,
+      "screenDisplay": "preserve",
+      "screenCornerRadius": 0,
+      "rotation": 0
+    }
+  ],
+  "fidelity": [
+    {
+      "pageId": "pg_e4oqtxux",
+      "layerId": "phone",
+      "assetId": "as_3obwccuc",
+      "occlusion": {
+        "comparedPixels": 1429384,
+        "mismatchedPixels": 0,
+        "maxChannelDiff": 0,
+        "pass": true
+      },
+      "source": {
+        "mode": "skipped",
+        "reason": "Device screens are positioned on sub-pixel frame geometry; covered by the occlusion check.",
+        "pass": true
+      }
+    }
+  ],
+  "validation": {
+    "errors": 0,
+    "warnings": 0,
+    "suggestions": 0,
+    "info": 0
+  },
+  "exportReady": true,
+  "exports": [
+    {
+      "file": "01-首图-1290x2796.png",
+      "width": 1290,
+      "height": 2796,
+      "sha256": "ce73714a65d3f21ea103b1451de65dc73952b7bcacc2b6c8820fcbb39e7ce046"
+    }
+  ],
+  "notes": [
+    "sources: the project assets are byte-identical copies of the source files (SHA-256 recorded).",
+    "fidelity.occlusion: every fully opaque pixel of the isolated screenshot render is identical in the final image, i.e. nothing was painted over it.",
+    "fidelity.source \"exact\": 1:1 placement, exported pixels equal the decoded source file. \"resampled\": uniform scaling, compared with a Lanczos resample by PSNR. \"skipped\" (device screens): sub-pixel frame placement, covered by the occlusion check only.",
+    "Scaled or rounded screens are resampled and may have corner pixels cut (\"rounded\"); they are not claimed to be pixel-identical to the source.",
+    "Export SHA-256 values depend on the platform fonts and Chromium build used."
+  ]
+}

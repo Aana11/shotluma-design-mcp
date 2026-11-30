@@ -1,197 +1,207 @@
+<div align="center">
+
+<img src="plugins/shotluma-design/assets/logo.png" width="96" alt="ShotLuma Design 标志">
+
 # ShotLuma Design
 
-[English](README.md)
+### Your AI designs. Your screenshots stay real.
+### AI 负责设计，截图保持真实。
 
-**ShotLuma Design 在你自己的电脑上把截图做成成品设计图。** 让 AI 助手制作应用商店截图、产品介绍图、社交媒体图或设备样机：设计决策由 AI 做出，ShotLuma 负责排版合成、渲染、检查，并导出精确尺寸的 PNG/ZIP 和可再次编辑的设计工程。
+只要对 AI 助手说一句话，就能把 App 截图做成应用商店宣传图、产品介绍图、设备样机、社交媒体图片和发布横幅。全部在你自己的电脑上运行，设计始终可再编辑，截图永远不会被重新绘制。
 
-- **截图保持原样**：截图里的每个像素、文字和界面元素都原样保留——不重绘、不做生成式重建、不拉伸、不裁剪。导出前引擎会逐像素校验。
-- **本地运行**：在本机无头浏览器中渲染。无需账号、API Key 或云服务，无遥测。
-- **可再编辑**：每个设计就是一个普通文件夹（`design.json` + 素材），可以随时重新打开、修改、再次导出。
-- **不绑定风格**：没有内置品牌或主题，视觉风格来自你的需求、品牌文件和产品本身。
+[![npm](https://img.shields.io/npm/v/shotluma-design-mcp?label=npm&color=FF6A2B)](https://www.npmjs.com/package/shotluma-design-mcp)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![MCP](https://img.shields.io/badge/MCP-stdio%20server-6366F1)](https://modelcontextprotocol.io)
+[![CI](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml)
 
-可以作为 **Codex 插件**、**Claude Code 插件**使用，也可以作为**独立 MCP Server** 接入任何支持 MCP 的客户端。
+[English](README.md) · [让 AI 帮你安装](INSTALL.md) · [案例库](examples/gallery/README.md) · [兼容性](docs/COMPATIBILITY.md) · [参考文档](docs/REFERENCE.md)
 
-![示例](docs/showcase-sheet.png)
+<img src="docs/media/hero.jpg" alt="ShotLuma 用真实 App 截图制作的三张设计：应用商店页、暗色高级页、活泼快拍" width="100%">
 
-> 本项目是 [Shotluma](https://github.com/realZachi/shotluma)（MIT）的独立衍生作品，并非 Shotluma 官方产品，详见 [NOTICE](NOTICE)。
+<sub>本页所有图片均由 ShotLuma 引擎用未经修改的番迹 App 截图渲染，没有使用任何生图模型。<a href="ASSET_LICENSES.md#fanji-readme-images">图片使用条款</a></sub>
 
----
+</div>
+
+## 它能做什么
+
+手里有截图，需要应用商店图、发布横幅或社交帖子，要求尺寸精确、风格统一，又不想在设计软件里耗一个下午？
+
+把需求告诉你的 AI 助手。ShotLuma 给它一套真正的设计引擎：
+
+- **围绕截图做设计**：版式、字体、配色、设备外框、背景和装饰，任意尺寸：1290×2796 应用商店、1080×1350 帖子、1920×1080 横幅，或任何你需要的尺寸。
+- **先给方向，再动手**：没有指定风格时，助手会推荐两到三种（极简、高端质感、科技未来、活力创意、编辑排版、柔和自然、大胆视觉或组合），可以用你的真实截图快速渲染预览，并在整套系列里记住你的选择。
+- **自己检查自己**：在无头浏览器里真实测量，发现文字溢出、重叠、缺字体、对比度不足，导出前先修好。
+- **成品可以继续改**：精确尺寸的 PNG、ZIP，以及可重新打开修改的项目文件夹（`design.json` + 素材）。
+
+支持 **Claude Code、Codex、ZCode、DeepSeek Harness、Cursor、OpenCode、VS Code / GitHub Copilot**，以及其他能运行本地 MCP 服务器的客户端。不需要账号、不需要 API Key、不依赖云服务。
+
+## 截图保持真实
+
+AI 生图会重新画一遍你的 App：文字变乱码、数字被改掉、界面"看起来像"却已经不是你的产品。ShotLuma 从不为截图生成像素。
+
+| | AI 生图 | ShotLuma |
+|---|---|---|
+| 截图像素 | 由模型重新绘制 | 原始文件，作为受保护图层放置 |
+| 界面中的文字和数字 | 经常出错或乱码 | 与你截取的完全一致 |
+| 证明 | 无 | 每次导出前都会检查（见下图） |
+| 输出 | 一张扁平图片 | 精确尺寸 PNG + 可编辑项目 |
+| 运行位置 | 通常在云端 | 你的电脑 |
+
+ShotLuma 保证什么、不声称什么：
+
+- **字节不变**：导入时逐字节复制，并用 SHA-256 校验。
+- **没有东西盖在截图上**：导出前把每张截图单独渲染，与最终成品逐像素比对。只要有一个不透明像素不同（哪怕只是阴影落在截图上），就拒绝导出。
+- **1:1 放置**：按原始尺寸放置时，导出像素与原图**完全相同**（下图测试中 369,600 个像素差异为 0）。
+- **缩放或圆角**：截图缩小时会被*重新采样*，和任何看图软件一样。这不是像素完全一致，ShotLuma 也不会这样声称。真实设备圆角会裁掉四角的像素，并且只在你允许时使用。
+- **旋转、透视、裁切、遮挡**：默认全部拒绝，除非你明确允许；你的授权原话会记录在项目里。
+
+<img src="docs/media/gallery/zoom-compare.jpg" alt="原始截图局部、差异为零的 1:1 导出、重新采样但未重绘的缩放导出" width="100%">
+
+## 案例库
+
+用同一组 App 截图、由引擎实际生成的八组不同风格设计。每组都列出生成提示词和验证结果。番迹截图仅作为 README 展示素材，不随仓库分发。[打开案例库 →](examples/gallery/README.md)
+
+<table>
+<tr>
+<td width="33%"><img src="docs/media/gallery/01-minimal.jpg" alt="极简应用商店首图"><br><b>极简</b> · 应用商店首图</td>
+<td width="33%"><img src="docs/media/gallery/02-dark-premium.jpg" alt="暗色高级年鉴页"><br><b>暗色高级</b> · 真实设备圆角屏幕</td>
+<td width="33%"><img src="docs/media/gallery/06-playful.jpg" alt="倾斜手机的活泼快拍"><br><b>活力创意</b> · 经授权倾斜的竖版快拍</td>
+</tr>
+<tr>
+<td><img src="docs/media/gallery/03-gradient.jpg" alt="渐变社交帖子"><br><b>渐变</b> · 1080×1350 帖子</td>
+<td><img src="docs/media/gallery/04-editorial.jpg" alt="编辑排版资讯图"><br><b>编辑排版</b> · 原始矩形展示</td>
+<td><img src="docs/media/gallery/proof-1to1.jpg" alt="1:1 证明"><br><b>1:1 证明</b> · 像素完全一致的导出</td>
+</tr>
+<tr>
+<td colspan="3"><img src="docs/media/gallery/05-bento.jpg" alt="Bento 功能概览横幅"><br><b>Bento 便当格</b> · 1920×1080 功能概览横幅</td>
+</tr>
+<tr>
+<td colspan="3"><img src="docs/media/gallery/08-feature-launch.jpg" alt="带标注和 1:1 放大镜的新功能横幅"><br><b>新功能发布</b> · 屏幕旁的功能标注与 1:1 放大镜</td>
+</tr>
+<tr>
+<td colspan="3"><img src="docs/media/gallery/07-app-store-collection.jpg" alt="五页应用商店系列"><br><b>应用商店套图</b> · 五页，同一套视觉系统</td>
+</tr>
+</table>
+
+## 支持的 AI 框架
+
+| 客户端 | 接入方式 | 状态 |
+|---|---|---|
+| **Claude Code** | 插件（插件市场） | ✅ 真实客户端测试：安装、连接、14 个工具、设计与导出、更新、卸载、重装 |
+| **Codex** | 插件（插件市场） | ✅ 0.2.0 已做真实客户端测试；0.3.0 同一启动命令已做协议级测试 |
+| **ZCode** | 同一插件，通过 ZCode 的 Claude Code 兼容 | ✅ 真实客户端测试：插件校验、安装、2 个技能与 MCP 服务器注册；工具调用为协议级测试 |
+| **DeepSeek Harness** | `dsh-mcp-client` stdio 条目 | ✅ 真实客户端测试：headless 运行中实际调用了工具 |
+| **VS Code / GitHub Copilot** | `code --add-mcp` 或 `mcp.json` | ⚙️ VS Code 已接受该服务器；Copilot 工具调用未测试 |
+| **Cursor**、**OpenCode** | `mcp.json` / `opencode.json` | 📄 符合官方文档；文档中的配置已做协议级测试 |
+| 任何支持本地 stdio 服务器的 MCP 客户端 | `npx -y shotluma-design-mcp@0.3.0 serve` | 🔌 协议级 |
+| 只能连接远程 MCP 的网页版助手 | — | 不支持：ShotLuma 是本地服务器 |
+
+各状态的含义、测试版本和证据见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
 
 ## 安装
 
-只需要 **[Node.js](https://nodejs.org) 20.10 或更高版本**。其余全部自动完成：插件首次使用时自动下载引擎，并自动查找或下载浏览器。
+### 让 AI 助手帮你安装
 
-### Codex
+把下面这段粘贴给你的助手（Claude Code、Codex、ZCode、Cursor……）：
 
-```bash
-codex plugin marketplace add Aana11/shotluma-design-mcp --ref stable
+```text
+请按照 https://github.com/Aana11/shotluma-design-mcp/blob/main/INSTALL.md 为我安装 ShotLuma Design。
+当前应用支持原生插件就用插件，否则添加 MCP 服务器。修改任何设置、授权文件夹访问或下载浏览器之前先问我，
+最后运行一次测试渲染。
 ```
 
-然后在 Codex 的插件目录中选择 **ShotLuma** 市场，安装 **ShotLuma Design**；也可以在终端中安装：
+[INSTALL.md](INSTALL.md) 会告诉助手如何识别你的应用、检查 Node.js 和浏览器、避免重复安装，并用测试渲染验证。
 
-```bash
-codex plugin add shotluma-design@shotluma
-```
+### 手动安装
 
-新建对话，输入：“安装并检查 ShotLuma Design，做一次测试渲染”。
+需要 [Node.js](https://nodejs.org) 20.10 或更高版本。然后：
 
-### Claude Code
-
-在 Claude Code 中输入：
-
-```
-/plugin marketplace add https://github.com/Aana11/shotluma-design-mcp.git#stable
-/plugin install shotluma-design@shotluma
-```
-
-或在终端中：
+<details open>
+<summary><b>Claude Code</b></summary>
 
 ```bash
 claude plugin marketplace add https://github.com/Aana11/shotluma-design-mcp.git#stable
 claude plugin install shotluma-design@shotluma
 ```
+</details>
 
-重启 Claude Code 或新建会话后，输入：“安装并检查 ShotLuma Design，做一次测试渲染”。
-
-`#stable`（Claude Code）和 `--ref stable`（Codex）只跟随经过测试的正式版本。想试用预发布版本请用 `beta`；想固定在某个版本请用标签，例如 `v0.2.0`。
-
-### 首次运行
-
-首次启动会把引擎包（约 30 MB）下载到 npm 缓存，通常需要 10–30 秒，每个版本只下载一次。随后插件自带的 **shotluma-setup** Skill 会：
-
-1. 检查 Node.js；
-2. 复用已安装的 Chrome / Edge / Chromium，否则下载一次 Chromium（约 150 MB，所有版本共用）；
-3. 创建设计工作目录 `文档/ShotLuma`（`Documents/ShotLuma`）；
-4. 渲染并导出一张测试图；
-5. 检查字体，包括中日韩字体。
-
-每次下载或执行命令前，助手都会照常请求你的确认。你也可以自己运行：
+<details>
+<summary><b>Codex</b></summary>
 
 ```bash
-npx -y shotluma-design-mcp@0.2.0 setup
+codex plugin marketplace add Aana11/shotluma-design-mcp --ref stable
+codex plugin add shotluma-design@shotluma
 ```
+</details>
 
-如果第一次启动时提示 ShotLuma 服务**连接超时**（网络较慢），先运行一次上面的命令，然后重新连接：Claude Code 中输入 `/mcp`，Codex 中新建会话。
+<details>
+<summary><b>ZCode</b></summary>
 
-**Codex：安装后的第一次对话可能看不到 ShotLuma 工具。** Codex 在后台启动引擎，首次启动需要下载（10–30 秒），在此之前给出的回复会说工具不可用。新建一次对话即可，或先运行上面的 setup 命令。之后每次启动约 2 秒。
+插件市场 → **添加 → 添加插件市场** → 输入 `Aana11/shotluma-design-mcp`，然后安装 **ShotLuma Design**。ZCode 可以直接读取 Claude Code 插件。
+</details>
 
-### 开始使用
+<details>
+<summary><b>DeepSeek Harness、Cursor、OpenCode、VS Code / Copilot 及其他客户端</b></summary>
 
-> 用 `文档/ShotLuma/shots` 里的三张截图，做三张 1290×2796 的应用商店宣传图，风格简洁安静。截图保持原样，先给我看布局，再导出 PNG。
+它们都运行同一条命令 `npx -y shotluma-design-mcp@0.3.0 serve`，各自的配置片段见 [docs/INSTALL-CLIENTS.md](docs/INSTALL-CLIENTS.md)。
+</details>
 
-ShotLuma 可以读写当前项目文件夹、`Documents/ShotLuma`，以及你授权的文件夹。授权其他文件夹：
+然后说：*"设置 ShotLuma Design 并运行一次测试渲染。"* 首次启动会下载一次引擎（约 30 MB，10–40 秒）。想提前完成这一步，可以先运行：
 
 ```bash
-npx -y shotluma-design-mcp@0.2.0 allow "D:\设计\春季活动"
+npx -y shotluma-design-mcp@0.3.0 setup
 ```
 
-## 更新
+## 试试这些说法
 
-| 客户端 | 操作 |
-|---|---|
-| Codex | `codex plugin marketplace upgrade shotluma`，如插件目录提示有更新，再更新 ShotLuma Design |
-| Claude Code | `/plugin marketplace update shotluma`，然后 `/plugin update shotluma-design@shotluma`（或 `claude plugin update shotluma-design@shotluma`），再重启 |
+> 用 `文档/ShotLuma/shots` 里的截图做五张 1290×2796 的应用商店图。先推荐几种风格并给我看快速预览，截图保持原样。
 
-更新只是把插件切换到新的、锁定的引擎版本。设计工程、导出文件、已授权的文件夹和浏览器缓存都不受影响，也不会重新下载浏览器。可以问助手“当前运行的 ShotLuma 是哪个版本？”（`get_server_info`）。
+> 用这两张截图做一张 1080×1350 的小红书图片，风格你来定，直接生成。
 
-**回退或锁定版本**：移除市场后用标签重新添加，例如 Codex 用 `--ref v0.2.0`，Claude Code 用 `…shotluma-design-mcp.git#v0.2.0`。如果旧版引擎打开新版保存的工程，会提示 `SCHEMA_TOO_NEW`，请更新插件，不要手动修改 `design.json`。
+> 用 `新番索引` 截图做一张 1920×1080 的发布横幅：深色背景、左侧大标题、右侧手机，旁边加两个功能标注。
 
-## 卸载
+> 打开上周的项目，把第 3 页的标题改一下，重新导出。
 
-| 客户端 | 操作 |
-|---|---|
-| Codex | 在插件目录中卸载 ShotLuma Design，或运行 `codex plugin remove shotluma-design@shotluma`，然后 `codex plugin marketplace remove shotluma` |
-| Claude Code | `/plugin uninstall shotluma-design@shotluma`（或 `claude plugin uninstall …`），然后 `/plugin marketplace remove shotluma` |
+更多提示词以及每个案例背后的原始提示词见[案例库](examples/gallery/README.md)。
 
-卸载只移除插件及其工具，**不会**删除你的设计工程、导出文件、导入的截图或 `Documents/ShotLuma`。如需彻底清理，可删除用户配置目录（见[文件位置](docs/REFERENCE.md#file-locations)）；若没有其他工具使用，也可以删除 `ms-playwright` 浏览器缓存。重新安装后，已有工程可以继续使用。
+## 更新、隐私与常见问题
 
-## 系统要求
+- **更新**：Claude Code 运行 `claude plugin marketplace update shotluma`，再运行 `claude plugin update shotluma-design@shotluma`；Codex 运行 `codex plugin marketplace upgrade shotluma`；其他客户端修改配置中固定的版本号即可。更新不会碰你的项目。[全部客户端 →](docs/INSTALL-CLIENTS.md#update-and-uninstall)
+- **卸载**：只移除插件或服务器，不会删除你的项目、导出文件或 `Documents/ShotLuma`。
+- **隐私**：ShotLuma 只读写你允许的文件夹（当前项目、`Documents/ShotLuma`、你授权的文件夹），不开放网络端口，不上传任何内容。助手使用的 AI 模型可能在云端，所以 ShotLuma 默认不把图片返回给它；完整截图只有在你同意时才会返回。
+- **我在用哪个版本？** 问助手*"现在运行的 ShotLuma 是哪个版本？"*
 
-| | |
-|---|---|
-| Node.js | 20.10 或更高（`node --version`） |
-| 浏览器 | 已安装的 Chrome / Edge / Chromium，或由 setup 下载的 Chromium |
-| 操作系统 | Windows、macOS、Linux（x64、arm64，需 Node、sharp、Chromium 支持）。见[兼容性](#兼容性) |
-| 磁盘 | 引擎约 30 MB（npm 缓存）；如需下载 Chromium 另需约 150 MB |
-| 网络 | 仅首次下载引擎和 Chromium 时需要，之后可离线使用 |
-| 字体 | 系统字体或导入的字体文件。中日韩文字需要相应字体（如微软雅黑、苹方、Noto Sans CJK） |
+<details>
+<summary><b>常见问题</b></summary>
 
-## 独立 MCP Server（任意客户端）
+**用了生图模型吗？** 没有。设计由你的助手决定，ShotLuma 在无头浏览器里确定性地渲染，每次结果都一样。
 
-引擎以 [`shotluma-design-mcp`](https://www.npmjs.com/package/shotluma-design-mcp) 发布在 npm，使用 stdio 传输 MCP：
+**可以把手机倾斜、裁切截图、在截图上放文字吗？** 可以，前提是你明确提出。这些效果默认被拦截；你提出后，助手会把你的原话作为授权记录在项目里。
 
-```json
-{
-  "mcpServers": {
-    "shotluma-design": {
-      "command": "npx",
-      "args": ["-y", "shotluma-design-mcp@0.2.0"]
-    }
-  }
-}
-```
+**可以用品牌字体和颜色吗？** 可以：导入字体文件，或提供品牌文件（`examples/brand.example.json`）。风格库本身不设定任何品牌颜色或字体。
 
-- 建议如上锁定具体版本；也可用 `@latest`（正式版）或 `@beta`（预发布）。
-- 在 args 中加入 `"--allow", "/path/to/folder"` 可直接授权文件夹。
-- Windows 上无法直接启动 `npx` 的客户端请改用 `"command": "cmd", "args": ["/c", "npx", "-y", "shotluma-design-mcp@0.2.0"]`。
-- Codex `config.toml` 写法：`[mcp_servers.shotluma-design]`，`command = "npx"`，`args = ["-y", "shotluma-design-mcp@0.2.0"]`，`startup_timeout_sec = 180`。
-- 不要同时配置独立 Server 和插件，否则每个工具都会出现两次。
+**有默认风格吗？** 没有。风格只是建议，颜色和字体由助手根据你的产品和需求推导，确定后的方向保存在项目中。
 
-## 常见问题
-
-| 现象 | 解决办法 |
-|---|---|
-| 看不到 ShotLuma 工具 | 安装后需新建会话（Codex 的第一次对话可能在引擎下载完成前就已开始）；确认 `node --version` ≥ 20.10；让助手运行 shotluma-setup Skill |
-| 首次启动连接超时 | 运行一次 `npx -y shotluma-design-mcp@0.2.0 setup`，然后重新连接（Claude Code 用 `/mcp`，Codex 新建会话） |
-| `BROWSER_NOT_FOUND` | 运行 `setup`（会下载 Chromium），或安装 Chrome/Edge，或设置 `SHOTLUMA_BROWSER_PATH` |
-| Linux 浏览器无法启动 | `sudo npx playwright-core install-deps chromium` 安装 Chromium 所需系统库 |
-| `PATH_NOT_ALLOWED` | 把文件放到 `Documents/ShotLuma` 或当前项目中，或运行 `allow "<文件夹>"` 后新建会话 |
-| 中日韩文字显示方框或字体不对 | 安装 CJK 字体，或把字体文件导入工程（`purpose: "font"`） |
-| 工具重复出现 | 删除客户端 MCP 配置中独立的 `shotluma-design` 条目，只保留插件 |
-| 其他问题 | `npx -y shotluma-design-mcp@0.2.0 doctor` 会输出完整诊断，提交 [Issue](https://github.com/Aana11/shotluma-design-mcp/issues) 时请附上 |
-
-更多错误码见[参考文档](docs/REFERENCE.md)（英文）。
-
-## 文件访问与隐私
-
-- ShotLuma **只**读写已授权的文件夹：助手当前工作的文件夹、`Documents/ShotLuma`、通过 `allow` 授权的文件夹，以及客户端声明的根目录。默认不会获得整个磁盘或用户主目录的权限，指向授权范围之外的链接会被拒绝。
-- 导入的文件会被**复制**进工程，原始文件不会被修改。
-- 引擎不开放网络端口，也不向任何地方发送数据。只有 npm（下载引擎）和 setup（下载 Chromium）会联网。
-- **AI 模型不一定在本地。** 除非明确要求，ShotLuma 不返回图像内容；未遮罩的完整预览只有在你明确同意后才会返回，因为助手可能把图片发送给远程模型。
-- 插件更新和卸载不会删除你的工程、导出文件或设置，见[文件位置](docs/REFERENCE.md#file-locations)。
-
-## 版本与兼容性
-
-ShotLuma 遵循[语义化版本](https://semver.org/lang/zh-CN/)：**主版本**＝不兼容变更，**次版本**＝新增兼容功能，**修订版本**＝兼容修复，`-beta.N`＝预发布。插件、npm 引擎、市场条目和 GitHub Release 始终使用同一个版本号；插件始终运行与其一同发布的那个引擎版本，绝不会隐式使用“最新版”。
-
-| 引擎 | 工程格式（`schemaVersion`） | Node.js |
-|---|---|---|
-| 0.1.x – 0.2.x | 1 | ≥ 20.10 |
-
-新版引擎可以打开旧工程；旧版引擎遇到新工程会以 `SCHEMA_TOO_NEW` 拒绝，而不会损坏工程。详见 [CHANGELOG](CHANGELOG.md)。
-
-### 兼容性
-
-| 平台 | 状态 |
-|---|---|
-| Windows 11 x64、Node 24、Codex CLI 0.167 | 已用正式发布的 0.2.0 实测：从 GitHub `stable` 添加市场、安装插件、调用 MCP 工具、渲染并导出 PNG（见[测试报告](docs/TEST_REPORT.md)） |
-| Windows 11 x64、Node 24、Claude Code 2.1 | 已实测：用正式发布的 0.2.0 从 GitHub `stable` 安装；在本地发布演练中完成安装、更新、卸载、重装，MCP、渲染与导出 |
-| Linux x64（Node 20、22）、macOS arm64、Windows x64（CI） | 由 CI 矩阵覆盖：单元、渲染保真、MCP stdio、npm 包干净安装并导出 PNG；未人工验证 |
-| macOS x64、Linux arm64 | 预计可用（Node、sharp、Chromium 均支持），未测试 |
+**工具没出现 / 首次启动超时？** 运行一次 `npx -y shotluma-design-mcp@0.3.0 setup`，然后新开会话。更多见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+</details>
 
 ## 开发者
 
-- [参考文档](docs/REFERENCE.md)：工具、工程格式、保护机制、CLI、配置、文件位置
-- [开发与发布流程](docs/RELEASING.md)：构建、测试、版本、发布、回退
-- [测试报告](docs/TEST_REPORT.md)：验证内容与方法
+- [参考文档](docs/REFERENCE.md)：MCP 工具、项目格式、保护机制、CLI、配置、文件位置
+- [各客户端配置](docs/INSTALL-CLIENTS.md) · [兼容性](docs/COMPATIBILITY.md) · [故障排查](docs/TROUBLESHOOTING.md)
+- [Registry 与目录](docs/REGISTRY.md)：MCP Registry `server.json`、Glama、Smithery、PulseMCP
+- [发布流程](docs/RELEASING.md) · [测试报告](docs/TEST_REPORT.md) · [更新日志](CHANGELOG.md)
+- 给 AI 代理看的 [`llms.txt`](llms.txt)
 
 ```bash
 git clone https://github.com/Aana11/shotluma-design-mcp.git && cd shotluma-design-mcp
 npm ci && npm run build
-npx playwright-core install chromium   # 已安装 Chrome/Edge 可跳过
 npm test && npm run check:version && npm run check:plugin && npm run test:package
+npm run gallery        # 用引擎重新生成案例库
 ```
 
-## 许可证
+## 许可证与致谢
 
-MIT。见 [LICENSE](LICENSE)、[NOTICE](NOTICE)（上游声明）、[ASSET_LICENSES.md](ASSET_LICENSES.md)，以及 npm 包中的 `dist/THIRD_PARTY_LICENSES.txt`（打包的第三方依赖）。
+MIT，见 [LICENSE](LICENSE)。由番迹截图渲染的 README 展示图片**不**适用 MIT，见 [ASSET_LICENSES.md](ASSET_LICENSES.md#fanji-readme-images)。
+
+ShotLuma Design 是 [Shotluma](https://github.com/realZachi/shotluma)（MIT）的独立衍生项目，不是 Shotluma 官方产品。上游署名见 [NOTICE](NOTICE)；打包依赖的许可证随 npm 包附带于 `dist/THIRD_PARTY_LICENSES.txt`。

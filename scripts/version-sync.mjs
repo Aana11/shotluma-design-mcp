@@ -9,6 +9,9 @@
  *   plugins/shotluma-design/skills/** /SKILL.md          pinned npm package in commands
  *   README.md, README.zh-CN.md                          pinned npm package in commands
  *   .claude-plugin/marketplace.json                     plugin entry version
+ *   marketplace.json (repo root, ZCode)                 plugin entry version
+ *   server.json (official MCP Registry)                 version + npm package version
+ *   INSTALL.md, llms.txt, docs/INSTALL-CLIENTS.md       pinned npm package in commands
  *
  * The MCP server and CLI read package.json at runtime, so they need no copy.
  *
@@ -67,8 +70,16 @@ const targets = [
   jsonTarget(path.join(ROOT, '.claude-plugin', 'marketplace.json'), (data) => {
     for (const plugin of data.plugins) if (plugin.name === 'shotluma-design') plugin.version = version
   }),
+  ...(fs.existsSync(path.join(ROOT, 'marketplace.json')) ? [jsonTarget(path.join(ROOT, 'marketplace.json'), (data) => {
+    for (const plugin of data.plugins) if (plugin.name === 'shotluma-design') plugin.version = version
+  })] : []),
+  ...(fs.existsSync(path.join(ROOT, 'server.json')) ? [jsonTarget(path.join(ROOT, 'server.json'), (data) => {
+    data.version = version
+    for (const item of data.packages ?? []) if (item.registryType === 'npm' && item.identifier === name) item.version = version
+  })] : []),
   ...skillFiles.map(textTarget),
-  ...['README.md', 'README.zh-CN.md'].map((file) => path.join(ROOT, file)).filter((file) => fs.existsSync(file)).map(textTarget),
+  ...['README.md', 'README.zh-CN.md', 'INSTALL.md', 'llms.txt', path.join('docs', 'INSTALL-CLIENTS.md')]
+    .map((file) => path.join(ROOT, file)).filter((file) => fs.existsSync(file)).map(textTarget),
 ]
 
 for (const target of targets) {
@@ -88,6 +99,13 @@ const mcp = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.mcp.json'), 'utf8'))
 for (const [server, entry] of Object.entries(mcp.mcpServers)) {
   const spec = entry.args.find((arg) => arg.startsWith(`${name}@`))
   if (!spec) problems.push(`.mcp.json server "${server}" does not run ${name}@<version>`)
+}
+
+// The official MCP Registry verifies npm ownership through package.json "mcpName" == server.json "name".
+if (fs.existsSync(path.join(ROOT, 'server.json'))) {
+  const server = JSON.parse(fs.readFileSync(path.join(ROOT, 'server.json'), 'utf8'))
+  if (pkg.mcpName !== server.name) problems.push(`package.json mcpName "${pkg.mcpName}" does not match server.json name "${server.name}"`)
+  if (typeof server.description !== 'string' || server.description.length > 100) problems.push('server.json description must be 1–100 characters')
 }
 
 if (check) {

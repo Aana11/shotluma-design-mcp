@@ -22,7 +22,7 @@ export function makeService(...roots: string[]): DesignService {
 }
 
 export function emptyProject(assets: Asset[] = []): Project {
-  return { schemaVersion: SCHEMA_VERSION, id: 'pr_test', name: 'Test', createdAt: '', updatedAt: '', revision: 0, brand: null, assets, pages: [], audit: [] }
+  return { schemaVersion: SCHEMA_VERSION, id: 'pr_test', name: 'Test', createdAt: '', updatedAt: '', revision: 0, brand: null, visualSystem: null, assets, pages: [], audit: [] }
 }
 
 export function fakeAsset(id: string, width: number, height: number, purpose: Asset['purpose'] = 'screenshot', enabled = true): Asset {

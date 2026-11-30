@@ -55,8 +55,8 @@ describe('MCP stdio server', () => {
     expect(session.client.getInstructions()).toContain('protected')
     const tools = await session.client.listTools()
     expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
-      'apply_operations', 'create_project', 'export_design', 'generate_layout', 'get_server_info', 'import_assets',
-      'inspect_design', 'list_layout_styles', 'open_project', 'render_preview', 'validate_design',
+      'apply_operations', 'create_project', 'delete_project', 'export_design', 'generate_layout', 'get_server_info', 'import_assets',
+      'inspect_design', 'list_layout_styles', 'list_projects', 'list_visual_styles', 'open_project', 'render_preview', 'validate_design',
     ])
     for (const tool of tools.tools) expect(tool.inputSchema.type).toBe('object')
     const resources = await session.client.listResources()
@@ -89,6 +89,13 @@ describe('MCP stdio server', () => {
 
     const styles = await call(session, 'list_layout_styles', {})
     expect(Object.keys(styles.json)).toContain('styles')
+    const visual = await call(session, 'list_visual_styles', { detail: 'summary' })
+    expect(visual.json['styles'].map((style: { id: string }) => style.id)).toEqual(['minimal', 'premium', 'tech', 'playful', 'editorial', 'soft', 'bold'])
+    expect(Object.keys(visual.json['directions'])).toEqual(['auto', 'custom', 'reference'])
+    const saved = await call(session, 'apply_operations', { project: projectDir, operations: [
+      { op: 'set_visual_system', visualSystem: { direction: 'auto', styles: ['soft'], status: 'confirmed', confirmation: 'User: "you decide"', palette: { background: '#f6f1ea', text: '#2b2622' } } },
+    ] })
+    expect(saved.isError).toBe(false)
 
     const layout = await call(session, 'generate_layout', { project: projectDir, pageId, assetIds: [notes, stats], logoAssetId: logo, style: 'duo', variants: 2, text: { headline: 'Every idea,\nkept', subheadline: 'Notes and stats in one calm place' } })
     expect(layout.json['variants']).toHaveLength(2)

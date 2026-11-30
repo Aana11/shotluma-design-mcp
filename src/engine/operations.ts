@@ -13,7 +13,7 @@ import { deviceGeometryFor, deviceWidthForHeight, flattenLayers, screenAspectFor
 import { newId } from './ids.js'
 import { checkLayerPolicy, layerAssetId, type PolicyViolation } from './protection.js'
 import {
-  Background, Brand, GRANTABLE_EFFECTS, Id, Layer, Page, Project,
+  Background, Brand, GRANTABLE_EFFECTS, Id, Layer, Page, PagePreview, Project, VisualSystem,
   type Asset, type GroupLayer, type Layer as LayerT, type Page as PageT, type Project as ProjectT,
 } from './schema.js'
 
@@ -28,10 +28,17 @@ export const Operation = z.discriminatedUnion('op', [
       width: z.number().int(),
       height: z.number().int(),
       background: Loose.optional(),
+      preview: Loose.optional(),
     }),
     index: z.number().int().min(0).optional(),
   }),
-  z.object({ op: z.literal('duplicate_page'), pageId: Id, newPageId: Id.optional(), name: z.string().max(120).optional() }),
+  z.object({
+    op: z.literal('duplicate_page'),
+    pageId: Id,
+    newPageId: Id.optional(),
+    name: z.string().max(120).optional(),
+    preview: Loose.nullable().optional().describe('Mark the copy as a direction preview ({direction,label?}) or clear the flag (null).'),
+  }),
   z.object({
     op: z.literal('update_page'),
     pageId: Id,
@@ -39,6 +46,7 @@ export const Operation = z.discriminatedUnion('op', [
     width: z.number().int().optional(),
     height: z.number().int().optional(),
     background: Loose.optional(),
+    preview: Loose.nullable().optional().describe('{direction,label?} marks a direction preview; null promotes it to a normal page.'),
   }),
   z.object({ op: z.literal('remove_page'), pageId: Id }),
   z.object({ op: z.literal('move_page'), pageId: Id, index: z.number().int().min(0) }),
@@ -73,6 +81,11 @@ export const Operation = z.discriminatedUnion('op', [
     pageIds: z.array(Id).optional().describe('Limit replacement to these pages. Default: every page.'),
   }),
   z.object({ op: z.literal('set_brand'), brand: Loose.nullable() }),
+  z.object({
+    op: z.literal('set_visual_system'),
+    visualSystem: Loose.nullable().optional().describe('Full visual system (replaces the current one), or null to clear it.'),
+    patch: Loose.optional().describe('Deep-merge into the current visual system (objects merge, arrays replace, null deletes).'),
+  }),
   z.object({
     op: z.literal('set_asset_protection'),
     assetId: Id,
@@ -264,6 +277,7 @@ function applyOne(project: ProjectT, op: Operation, changed: Set<string>, limits
         height: op.page.height,
         background: op.page.background ?? { type: 'solid', color: '#ffffff' },
         layers: [],
+        ...(op.page.preview ? { preview: op.page.preview } : {}),
       }, 'page')
       project.pages.splice(op.index ?? project.pages.length, 0, page)
       changed.add(id)
@@ -276,6 +290,8 @@ function applyOne(project: ProjectT, op: Operation, changed: Set<string>, limits
       const copy = clone(source)
       copy.id = id
       copy.name = op.name ?? `${source.name} copy`
+      if (op.preview === null) delete copy.preview
+      else if (op.preview) copy.preview = parseOrThrow(PagePreview, op.preview, 'preview')
       // Layer ids are unique per page, so they can be kept; this lets series pages share structure.
       project.pages.splice(project.pages.indexOf(source) + 1, 0, copy)
       changed.add(id)
@@ -292,6 +308,8 @@ function applyOne(project: ProjectT, op: Operation, changed: Set<string>, limits
         page.height = height
       }
       if (op.background) page.background = parseOrThrow(Background, op.background, 'background')
+      if (op.preview === null) delete page.preview
+      else if (op.preview) page.preview = parseOrThrow(PagePreview, op.preview, 'preview')
       changed.add(page.id)
       return { summary: `Updated page ${page.id}.` }
     }
@@ -446,6 +464,31 @@ function applyOne(project: ProjectT, op: Operation, changed: Set<string>, limits
       for (const page of project.pages) changed.add(page.id)
       return { summary: op.brand === null ? 'Cleared brand configuration.' : 'Set project brand configuration.' }
     }
+    case 'set_visual_system': {
+      if (op.visualSystem === undefined && op.patch === undefined) {
+        throw new DesignError('INVALID_INPUT', 'set_visual_system needs "visualSystem" (object or null) or "patch".')
+      }
+      if (op.visualSystem !== undefined && op.patch !== undefined) {
+        throw new DesignError('INVALID_INPUT', 'set_visual_system takes either "visualSystem" or "patch", not both.')
+      }
+      if (op.visualSystem === null) {
+        project.visualSystem = null
+        project.audit.push({ at: now(), action: 'set_visual_system', detail: 'cleared' })
+        return { summary: 'Cleared the project visual system.' }
+      }
+      let raw: Record<string, unknown>
+      if (op.patch) {
+        if (!project.visualSystem) throw new DesignError('INVALID_INPUT', 'The project has no visual system to patch; send "visualSystem" first.')
+        raw = deepMerge(project.visualSystem as unknown as Record<string, unknown>, op.patch)
+      } else {
+        raw = op.visualSystem!
+      }
+      const system = parseOrThrow(VisualSystem, { ...raw, updatedAt: now() }, 'visualSystem')
+      project.visualSystem = system
+      const label = `${system.direction}${system.styles.length > 0 ? ` (${system.styles.join('+')})` : ''}, ${system.status}`
+      project.audit.push({ at: now(), action: 'set_visual_system', detail: `${system.name ? `${system.name}: ` : ''}${label}${system.confirmation ? `; ${system.confirmation.slice(0, 300)}` : ''}` })
+      return { summary: `Saved visual system ${label}.` }
+    }
     case 'set_asset_protection': {
       const asset = project.assets.find((candidate) => candidate.id === op.assetId)
       if (!asset) throw new DesignError('ASSET_NOT_FOUND', `Asset ${op.assetId} does not exist.`)
@@ -486,6 +529,9 @@ export function assertConsistent(project: ProjectT, limits: Limits): void {
   for (const asset of project.assets) {
     if (assetIds.has(asset.id)) problems.push(`Duplicate asset id ${asset.id}.`)
     assetIds.add(asset.id)
+  }
+  for (const id of project.visualSystem?.reference?.assetIds ?? []) {
+    if (!assetIds.has(id)) problems.push(`Visual system reference ${id} is not an imported asset.`)
   }
   for (const page of project.pages) {
     if (pageIds.has(page.id)) problems.push(`Duplicate page id ${page.id}.`)
