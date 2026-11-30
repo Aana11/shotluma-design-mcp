@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.tgz
+coverage/
+.tmp/
+tests/.out/
+examples/showcase/**/previews/
+.DS_Store

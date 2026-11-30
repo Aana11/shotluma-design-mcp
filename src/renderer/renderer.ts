@@ -1,0 +1,329 @@
+/**
+ * Deterministic local renderer: one headless Chromium, one isolated context per
+ * render, every network request blocked except the renderer's private origin.
+ *
+ * Preview, inspection, validation and export all go through `renderPage`, so
+ * what is checked is exactly what is exported.
+ */
+import fs from 'node:fs/promises'
+import sharp from 'sharp'
+import type { Browser, BrowserContext } from 'playwright-core'
+import type { ServerConfig } from '../config.js'
+import { sha256 } from '../assets/inspect.js'
+import type { Rect } from '../engine/geometry.js'
+import type { Asset, Page, Project } from '../engine/schema.js'
+import { DesignError } from '../errors.js'
+import { log } from '../log.js'
+import { resolveInsideProject } from '../security/paths.js'
+import { launchBrowser, type BrowserLocation } from './browser.js'
+import { buildPageHtml, parseFamilies, RENDER_ORIGIN, type HtmlOptions } from './html.js'
+
+export type LayerMeasure = {
+  layerId: string
+  /** Axis-aligned bounds on the canvas, after rotation/perspective. */
+  bounds: Rect
+  /** Unrotated size of the layer box. */
+  width: number
+  height: number
+  text?: {
+    lines: number
+    contentHeight: number
+    boxHeight: number
+    fixedHeight: boolean
+    overflowY: number
+    overflowX: number
+  }
+}
+
+export type FontReport = {
+  layerId: string
+  requested: string[]
+  used: { family: string; glyphs: number; custom: boolean }[]
+  status: 'ok' | 'partial-fallback' | 'fallback' | 'missing' | 'generic' | 'no-text'
+}
+
+export type RenderOutput = {
+  width: number
+  height: number
+  png?: Buffer
+  layers: LayerMeasure[]
+  fonts: FontReport[]
+  /** Requests the renderer refused (anything that is not a project asset). */
+  blockedRequests: string[]
+  /** Assets that failed the integrity check or could not be read. */
+  assetErrors: string[]
+  /** Images that failed to decode in the browser. */
+  brokenImages: string[]
+  fontLoadErrors: string[]
+  durationMs: number
+}
+
+export type RenderRequest = {
+  projectDir: string
+  project: Project
+  page: Page
+  html?: Partial<HtmlOptions>
+  screenshot: boolean
+  measure: boolean
+  checkFonts: boolean
+}
+
+const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math'])
+
+type CdpFont = { familyName: string; postScriptName?: string; isCustomFont: boolean; glyphCount: number }
+
+export class Renderer {
+  private browser: Browser | null = null
+  private launching: Promise<Browser> | null = null
+  private queue: Promise<unknown> = Promise.resolve()
+  location: BrowserLocation | null = null
+
+  constructor(private readonly config: ServerConfig) {}
+
+  private async getBrowser(): Promise<Browser> {
+    if (this.browser?.isConnected()) return this.browser
+    if (!this.launching) {
+      this.launching = launchBrowser(this.config.browserPath)
+        .then(({ browser, location }) => {
+          this.browser = browser
+          this.location = location
+          browser.on('disconnected', () => {
+            this.browser = null
+          })
+          return browser
+        })
+        .finally(() => {
+          this.launching = null
+        })
+    }
+    return this.launching
+  }
+
+  async close(): Promise<void> {
+    const browser = this.browser
+    this.browser = null
+    if (browser) await browser.close().catch(() => undefined)
+  }
+
+  /** Serializes renders so memory use stays predictable. */
+  renderPage(request: RenderRequest): Promise<RenderOutput> {
+    const run = this.queue.then(() => this.renderNow(request))
+    this.queue = run.catch(() => undefined)
+    return run
+  }
+
+  private async renderNow(request: RenderRequest): Promise<RenderOutput> {
+    const started = Date.now()
+    const { page, project, projectDir } = request
+    const assets = new Map(project.assets.map((asset) => [asset.id, asset]))
+    const options: HtmlOptions = { mode: 'full', ...request.html }
+    const html = buildPageHtml(page, project.assets, options)
+    const blockedRequests: string[] = []
+    const assetErrors: string[] = []
+    const browser = await this.getBrowser()
+    let context: BrowserContext | null = null
+    try {
+      context = await browser.newContext({
+        viewport: { width: page.width, height: page.height },
+        deviceScaleFactor: 1,
+        serviceWorkers: 'block',
+        acceptDownloads: false,
+        colorScheme: 'light',
+        reducedMotion: 'reduce',
+        locale: 'en-US',
+      })
+      context.setDefaultTimeout(this.config.limits.renderTimeoutMs)
+      await context.route('**/*', async (route) => {
+        const url = route.request().url()
+        if (url === `${RENDER_ORIGIN}/page.html`) {
+          await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html })
+          return
+        }
+        const match = /^https:\/\/shotluma\.invalid\/(asset|font)\/([A-Za-z0-9_-]{1,64})$/.exec(url)
+        const asset = match ? assets.get(match[2]!) : undefined
+        if (!asset) {
+          blockedRequests.push(url.slice(0, 200))
+          await route.abort('blockedbyclient')
+          return
+        }
+        try {
+          const bytes = await readVerifiedAsset(projectDir, asset)
+          await route.fulfill({ status: 200, contentType: asset.mime, body: bytes })
+        } catch (error) {
+          assetErrors.push(`${asset.id}: ${(error as Error).message}`)
+          await route.abort('failed')
+        }
+      })
+      const tab = await context.newPage()
+      await tab.goto(`${RENDER_ORIGIN}/page.html`, { waitUntil: 'load' })
+      const loadState = await tab.evaluate(LOAD_SCRIPT) as { fontErrors: string[]; broken: string[] }
+      if (assetErrors.length > 0) {
+        throw new DesignError('ASSET_INTEGRITY', `Render aborted: ${assetErrors.join('; ')}`, assetErrors)
+      }
+
+      const layers = request.measure ? await measureLayers(tab) : []
+      const registered = new Set(project.assets.filter((asset) => asset.purpose === 'font' && asset.fontFamily).map((asset) => asset.fontFamily!.toLowerCase()))
+      const fonts = request.checkFonts ? await checkFonts(context, tab, page, registered) : []
+
+      let png: Buffer | undefined
+      if (request.screenshot) {
+        png = await tab.screenshot({
+          type: 'png',
+          clip: { x: 0, y: 0, width: page.width, height: page.height },
+          omitBackground: true,
+          animations: 'disabled',
+          caret: 'hide',
+          scale: 'css',
+        })
+        const meta = await sharp(png).metadata()
+        if (meta.width !== page.width || meta.height !== page.height) {
+          throw new DesignError('RENDER_SIZE_MISMATCH', `Renderer produced ${meta.width}×${meta.height}, expected ${page.width}×${page.height}.`)
+        }
+      }
+      return {
+        width: page.width,
+        height: page.height,
+        ...(png ? { png } : {}),
+        layers,
+        fonts,
+        blockedRequests,
+        assetErrors,
+        brokenImages: loadState.broken.map((src) => src.replace(`${RENDER_ORIGIN}/`, '')),
+        fontLoadErrors: loadState.fontErrors,
+        durationMs: Date.now() - started,
+      }
+    } catch (error) {
+      if (error instanceof DesignError) throw error
+      log('error', 'Render failed', { page: page.id, error: (error as Error).message.split('\n')[0] })
+      throw new DesignError('RENDER_FAILED', `Rendering page ${page.id} failed: ${(error as Error).message.split('\n')[0]}`)
+    } finally {
+      if (context) await context.close().catch(() => undefined)
+    }
+  }
+}
+
+/** Reads an asset from the project and refuses it when its bytes differ from the recorded SHA-256. */
+export async function readVerifiedAsset(projectDir: string, asset: Asset): Promise<Buffer> {
+  const file = resolveInsideProject(projectDir, asset.file)
+  const bytes = await fs.readFile(file)
+  const digest = sha256(bytes)
+  if (digest !== asset.sha256) {
+    throw new DesignError('ASSET_MODIFIED', `asset file ${asset.file} was modified (sha256 ${digest.slice(0, 12)}… ≠ recorded ${asset.sha256.slice(0, 12)}…)`)
+  }
+  return bytes
+}
+
+async function measureLayers(tab: import('playwright-core').Page): Promise<LayerMeasure[]> {
+  return tab.evaluate(MEASURE_SCRIPT) as Promise<LayerMeasure[]>
+}
+
+/*
+ * In-page scripts are plain strings (not functions) so that no transpiler helper
+ * (e.g. esbuild's __name) can leak into the page. The page itself has no scripts.
+ */
+const LOAD_SCRIPT = `(async () => {
+  await document.fonts.ready;
+  const images = Array.from(document.images);
+  await Promise.all(images.map((image) => image.decode().catch(() => undefined)));
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const fontErrors = [];
+  document.fonts.forEach((face) => { if (face.status === 'error') fontErrors.push(face.family); });
+  const broken = images.filter((image) => image.naturalWidth === 0).map((image) => image.getAttribute('src') || '');
+  return { fontErrors, broken };
+})()`
+
+const MEASURE_SCRIPT = `(() => {
+  const canvas = document.getElementById('canvas').getBoundingClientRect();
+  const round = (value) => Math.round(value * 10) / 10;
+  const out = [];
+  document.querySelectorAll('[data-layer-id]').forEach((element) => {
+    if (getComputedStyle(element).display === 'none') return;
+    const rect = element.getBoundingClientRect();
+    const item = {
+      layerId: element.dataset.layerId,
+      bounds: { x: round(rect.left - canvas.left), y: round(rect.top - canvas.top), width: round(rect.width), height: round(rect.height) },
+      width: round(element.offsetWidth),
+      height: round(element.offsetHeight),
+    };
+    const box = element.querySelector(':scope > .tbox');
+    const text = box ? box.querySelector(':scope > .T') : null;
+    if (box && text) {
+      const boxStyle = getComputedStyle(box);
+      const textStyle = getComputedStyle(text);
+      const padding = parseFloat(boxStyle.paddingTop) + parseFloat(boxStyle.paddingBottom);
+      const lineHeight = parseFloat(textStyle.lineHeight) || parseFloat(textStyle.fontSize) * 1.2;
+      const contentHeight = text.offsetHeight + padding;
+      const fixedHeight = element.style.height !== '';
+      item.text = {
+        lines: Math.max(1, Math.round(text.offsetHeight / lineHeight)),
+        contentHeight: round(contentHeight),
+        boxHeight: round(element.offsetHeight),
+        fixedHeight,
+        overflowY: fixedHeight ? round(Math.max(0, contentHeight - element.offsetHeight)) : 0,
+        overflowX: round(Math.max(0, text.scrollWidth - text.clientWidth)),
+      };
+    }
+    out.push(item);
+  });
+  return out;
+})()`
+
+/** Asks Chromium which platform fonts actually rendered each text layer (detects silent fallback). */
+async function checkFonts(context: BrowserContext, tab: import('playwright-core').Page, page: Page, registered: Set<string>): Promise<FontReport[]> {
+  const texts: { layerId: string; families: string[]; highlightFamilies: string[] }[] = []
+  const walk = (layers: Page['layers']) => {
+    for (const layer of layers) {
+      if (layer.type === 'text' && layer.visible) {
+        texts.push({
+          layerId: layer.id,
+          families: parseFamilies(layer.style.fontFamily),
+          highlightFamilies: (layer.highlights ?? []).flatMap((h) => (h.fontFamily ? parseFamilies(h.fontFamily) : [])),
+        })
+      }
+      if (layer.type === 'group') walk(layer.children)
+    }
+  }
+  walk(page.layers)
+  if (texts.length === 0) return []
+  const session = await context.newCDPSession(tab)
+  try {
+    await session.send('DOM.enable')
+    await session.send('CSS.enable')
+    const { root } = await session.send('DOM.getDocument', { depth: -1 })
+    const reports: FontReport[] = []
+    for (const text of texts) {
+      const used = new Map<string, { family: string; glyphs: number; custom: boolean }>()
+      const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: `[data-layer-id="${text.layerId}"] .T, [data-layer-id="${text.layerId}"] .T span` })
+      for (const nodeId of nodeIds) {
+        const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId }) as { fonts: CdpFont[] }
+        for (const font of fonts) {
+          const key = `${font.familyName}|${font.isCustomFont}`
+          const entry = used.get(key) ?? { family: font.familyName, glyphs: 0, custom: font.isCustomFont }
+          entry.glyphs += font.glyphCount
+          used.set(key, entry)
+        }
+      }
+      const requested = [...text.families, ...text.highlightFamilies]
+      const named = text.families.filter((family) => !GENERIC.has(family.toLowerCase()))
+      const usedList = [...used.values()].sort((a, b) => b.glyphs - a.glyphs)
+      const sameName = (font: { family: string }, family: string) => {
+        const a = font.family.toLowerCase()
+        const b = family.toLowerCase()
+        return a === b || a.startsWith(`${b} `) || a.replace(/\s+/g, '') === b.replace(/\s+/g, '')
+      }
+      // Imported fonts are registered under the user's family name, which may differ from the file's internal name.
+      const matches = (family: string) => usedList.some((font) => sameName(font, family) || (font.custom && registered.has(family.toLowerCase())))
+      let status: FontReport['status']
+      if (usedList.length === 0) status = 'no-text'
+      else if (named.length === 0) status = 'generic'
+      else if (!named.some(matches)) status = 'missing'
+      else if (!matches(named[0]!)) status = 'fallback'
+      else if (usedList.every((font) => named.some((family) => sameName(font, family) || (font.custom && registered.has(family.toLowerCase()))))) status = 'ok'
+      else status = 'partial-fallback'
+      reports.push({ layerId: text.layerId, requested, used: usedList, status })
+    }
+    return reports
+  } finally {
+    await session.detach().catch(() => undefined)
+  }
+}

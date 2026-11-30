@@ -1,0 +1,332 @@
+/**
+ * The single data model of a design project.
+ *
+ * design.json, the operation API, the layout engine, the validator and the
+ * renderer all read and write these types. Every coordinate is in canvas
+ * pixels of the page it belongs to (no percentages, no device-specific units),
+ * so the same model works for any canvas size.
+ */
+import { z } from 'zod'
+
+export const SCHEMA_VERSION = 1
+
+// ---------------------------------------------------------------------------
+// Primitives
+// ---------------------------------------------------------------------------
+
+const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
+const RGB = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(?:,\s*(?:0|1|0?\.\d+)\s*)?\)$/
+
+/** Colors are restricted to hex/rgb(a)/transparent so nothing user-provided can smuggle CSS (url(), expressions) into the renderer. */
+export const Color = z
+  .string()
+  .refine((value) => HEX.test(value) || RGB.test(value) || value === 'transparent', {
+    message: 'Color must be #rgb, #rgba, #rrggbb, #rrggbbaa, rgb(r,g,b), rgba(r,g,b,a) or "transparent".',
+  })
+  .describe('Color: #rrggbb, #rrggbbaa, rgb(), rgba() or "transparent".')
+export type Color = z.infer<typeof Color>
+
+export const Id = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, 'Ids use letters, digits, "_" and "-" (max 64).')
+
+const finite = () => z.number().finite()
+
+export const GradientStop = z.object({
+  color: Color,
+  at: z.number().min(0).max(1).describe('Stop position 0..1.'),
+})
+
+export const LinearGradient = z.object({
+  type: z.literal('linear'),
+  angle: finite().default(180).describe('CSS angle in degrees (180 = top to bottom).'),
+  stops: z.array(GradientStop).min(2).max(12),
+})
+
+export const RadialGradient = z.object({
+  type: z.literal('radial'),
+  cx: z.number().min(-1).max(2).default(0.5),
+  cy: z.number().min(-1).max(2).default(0.5),
+  stops: z.array(GradientStop).min(2).max(12),
+})
+
+export const Gradient = z.discriminatedUnion('type', [LinearGradient, RadialGradient])
+export type Gradient = z.infer<typeof Gradient>
+
+/** A solid color or a gradient. */
+export const Fill = z.union([Color, Gradient])
+export type Fill = z.infer<typeof Fill>
+
+export const Shadow = z.object({
+  x: finite().default(0),
+  y: finite().default(12),
+  blur: z.number().min(0).max(2000).default(40),
+  spread: finite().default(0),
+  color: Color.default('rgba(0,0,0,0.25)'),
+})
+export type Shadow = z.infer<typeof Shadow>
+
+export const Stroke = z.object({
+  width: z.number().min(0).max(500),
+  color: Color,
+})
+
+export const Pattern = z.object({
+  kind: z.enum(['dots', 'grid', 'diagonal', 'waves']),
+  color: Color.default('rgba(255,255,255,0.12)'),
+  size: z.number().min(4).max(1000).default(48).describe('Tile size in canvas px.'),
+})
+
+// ---------------------------------------------------------------------------
+// Background
+// ---------------------------------------------------------------------------
+
+export const Background = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('none'), pattern: Pattern.optional() }).describe('Transparent PNG background.'),
+  z.object({ type: z.literal('solid'), color: Color, pattern: Pattern.optional() }),
+  z.object({ type: z.literal('gradient'), gradient: Gradient, pattern: Pattern.optional() }),
+  z.object({
+    type: z.literal('image'),
+    assetId: Id,
+    fit: z.enum(['cover', 'contain']).default('cover'),
+    position: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).default({ x: 0.5, y: 0.5 }),
+    color: Color.default('#000000').describe('Color behind the image (visible with contain).'),
+    overlay: Fill.optional(),
+    overlayOpacity: z.number().min(0).max(1).default(0),
+    pattern: Pattern.optional(),
+  }),
+])
+export type Background = z.infer<typeof Background>
+
+// ---------------------------------------------------------------------------
+// Layers
+// ---------------------------------------------------------------------------
+
+const layerBase = {
+  id: Id,
+  name: z.string().max(120).optional(),
+  x: finite().describe('Left edge of the unrotated box, canvas px (may be negative).'),
+  y: finite().describe('Top edge of the unrotated box, canvas px (may be negative).'),
+  width: z.number().positive().max(100_000),
+  rotation: finite().default(0).describe('Degrees, clockwise, around the box center.'),
+  opacity: z.number().min(0).max(1).default(1),
+  visible: z.boolean().default(true),
+  locked: z.boolean().default(false),
+  shadow: Shadow.optional(),
+}
+
+export const Perspective = z.object({
+  rotateX: z.number().min(-60).max(60).default(0),
+  rotateY: z.number().min(-60).max(60).default(0),
+  distance: z.number().min(200).max(20_000).default(2400).describe('CSS perspective distance in canvas px.'),
+})
+
+export const Crop = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  width: z.number().gt(0).max(1),
+  height: z.number().gt(0).max(1),
+}).describe('Normalized crop rectangle of the source image. Requires the "crop" grant on protected assets.')
+
+export const ImageLayer = z.object({
+  ...layerBase,
+  type: z.literal('image'),
+  assetId: Id,
+  height: z.number().positive().max(100_000).optional().describe('Omit to derive from the asset aspect ratio.'),
+  fit: z.enum(['contain', 'cover', 'fill']).default('contain').describe('contain keeps the whole image; cover crops; fill stretches (never allowed for protected assets).'),
+  crop: Crop.optional(),
+  cornerRadius: z.number().min(0).max(10_000).default(0),
+  border: Stroke.optional(),
+  perspective: Perspective.optional(),
+})
+
+export const TextHighlight = z.object({
+  text: z.string().min(1).max(500).describe('Exact substring of the layer text to style (every occurrence).'),
+  color: Color.optional(),
+  backgroundColor: Color.optional(),
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  fontFamily: z.string().max(200).optional(),
+  paddingX: z.number().min(0).max(400).optional(),
+  paddingY: z.number().min(0).max(400).optional(),
+  cornerRadius: z.number().min(0).max(400).optional(),
+  opacity: z.number().min(0).max(1).optional(),
+})
+
+export const TextStyle = z.object({
+  fontFamily: z.string().max(300).default('sans-serif').describe('CSS family list, e.g. "Inter, \\"Noto Sans SC\\", sans-serif". Must name an installed system font or an imported font asset.'),
+  fontSize: z.number().min(1).max(4000).default(64).describe('Canvas px.'),
+  fontWeight: z.number().int().min(100).max(1000).default(400),
+  italic: z.boolean().default(false),
+  color: Color.default('#111111'),
+  align: z.enum(['left', 'center', 'right', 'justify']).default('left'),
+  verticalAlign: z.enum(['top', 'middle', 'bottom']).default('top'),
+  lineHeight: z.number().min(0.5).max(4).default(1.2).describe('Multiple of fontSize.'),
+  letterSpacing: z.number().min(-200).max(500).default(0).describe('Canvas px.'),
+  textTransform: z.enum(['none', 'uppercase', 'lowercase', 'capitalize']).default('none'),
+  underline: z.boolean().default(false),
+  stroke: Stroke.optional(),
+  textShadow: Shadow.optional(),
+})
+export type TextStyle = z.infer<typeof TextStyle>
+
+export const TextBox = z.object({
+  fill: Fill.optional(),
+  padding: z.number().min(0).max(2000).default(0),
+  cornerRadius: z.number().min(0).max(10_000).default(0),
+  border: Stroke.optional(),
+})
+
+export const TextLayer = z.object({
+  ...layerBase,
+  type: z.literal('text'),
+  text: z.string().max(5000).describe('Plain text; "\\n" forces a line break.'),
+  height: z.number().positive().max(100_000).optional().describe('Omit for auto height. When set, text that does not fit is reported as overflow.'),
+  style: TextStyle.default(TextStyle.parse({})),
+  highlights: z.array(TextHighlight).max(30).optional(),
+  box: TextBox.optional(),
+})
+
+export const SHAPES = [
+  'rect', 'ellipse', 'pill', 'triangle', 'diamond', 'star', 'burst', 'spark', 'blob', 'arch', 'ring', 'line', 'arrow', 'wave',
+] as const
+
+export const ShapeLayer = z.object({
+  ...layerBase,
+  type: z.literal('shape'),
+  shape: z.enum(SHAPES),
+  height: z.number().positive().max(100_000),
+  fill: Fill.default('#e5e5e5').describe('Fill for closed shapes; stroke color source for line/arrow/wave/ring when stroke is omitted.'),
+  stroke: Stroke.optional(),
+  cornerRadius: z.number().min(0).max(10_000).default(0).describe('rect only.'),
+})
+
+export const DEVICE_FRAMES = ['none', 'thin', 'phone', 'tablet', 'laptop', 'browser', 'window'] as const
+
+export const DeviceFrameOptions = z.object({
+  color: Color.default('#1c1c1e').describe('Frame body color.'),
+  bezel: z.number().min(0).max(0.2).optional().describe('Bezel thickness as a fraction of the device width. Omit for the frame default.'),
+  cornerRadius: z.number().min(0).max(0.5).optional().describe('Outer corner radius as a fraction of the device width.'),
+  screenRadius: z.number().min(0).max(10_000).optional().describe('Requested screen corner radius in canvas px. Capped by the asset protection policy.'),
+  buttons: z.boolean().default(true).describe('Phone/tablet side buttons (drawn outside the screen).'),
+  depth: z.number().min(0).max(1).default(0).describe('0 = flat; >0 adds a program-drawn 3D edge.'),
+  chromeColor: Color.optional().describe('Toolbar / title bar color for browser and window frames.'),
+  addressText: z.string().max(120).optional().describe('Text in the browser address pill (plain text, never loaded).'),
+  screenColor: Color.default('#0b0b0c').describe('Color behind the screenshot (letterbox) and of empty placeholder screens.'),
+})
+
+export const DeviceLayer = z.object({
+  ...layerBase,
+  type: z.literal('device'),
+  frame: z.enum(DEVICE_FRAMES).default('phone'),
+  assetId: Id.optional().describe('Screenshot shown on the screen. The screen area takes the screenshot\'s own aspect ratio.'),
+  screenAspect: z.number().positive().max(20).optional().describe('Placeholder screen aspect (width/height) used only when no asset is set.'),
+  height: z.number().positive().optional().describe('Derived from width + screenshot aspect; written by the engine.'),
+  frameOptions: DeviceFrameOptions.default(DeviceFrameOptions.parse({})),
+  perspective: Perspective.optional(),
+})
+
+export type ImageLayer = z.infer<typeof ImageLayer>
+export type TextLayer = z.infer<typeof TextLayer>
+export type ShapeLayer = z.infer<typeof ShapeLayer>
+export type DeviceLayer = z.infer<typeof DeviceLayer>
+export type GroupLayer = z.infer<typeof layerBaseGroup> & { type: 'group'; height: number; children: Layer[] }
+export type Layer = ImageLayer | TextLayer | ShapeLayer | DeviceLayer | GroupLayer
+
+const layerBaseGroup = z.object({ ...layerBase })
+
+export const GroupLayer: z.ZodType<GroupLayer> = z.lazy(() =>
+  z.object({
+    ...layerBase,
+    type: z.literal('group'),
+    height: z.number().positive().max(100_000),
+    children: z.array(Layer).max(500).describe('Child coordinates are relative to the group origin (x, y).'),
+  }),
+) as unknown as z.ZodType<GroupLayer>
+
+export const Layer: z.ZodType<Layer> = z.lazy(() =>
+  z.union([ImageLayer, TextLayer, ShapeLayer, DeviceLayer, GroupLayer]),
+) as unknown as z.ZodType<Layer>
+
+// ---------------------------------------------------------------------------
+// Pages, assets, brand, project
+// ---------------------------------------------------------------------------
+
+export const Page = z.object({
+  id: Id,
+  name: z.string().min(1).max(120),
+  width: z.number().int().min(16),
+  height: z.number().int().min(16),
+  background: Background.default({ type: 'solid', color: '#ffffff' }),
+  layers: z.array(Layer).max(2000).default([]),
+})
+export type Page = z.infer<typeof Page>
+
+export const ASSET_PURPOSES = ['screenshot', 'logo', 'image', 'background', 'decoration', 'font'] as const
+export type AssetPurpose = (typeof ASSET_PURPOSES)[number]
+
+export const GRANTABLE_EFFECTS = ['rotation', 'perspective', 'crop', 'occlusion', 'cornerRadius'] as const
+export type GrantableEffect = (typeof GRANTABLE_EFFECTS)[number]
+
+export const Grant = z.object({
+  authorization: z.string().min(3).max(500).describe('Quote or summary of the user instruction that authorizes this effect.'),
+  grantedAt: z.string(),
+})
+
+export const Protection = z.object({
+  enabled: z.boolean(),
+  grants: z.partialRecord(z.enum(GRANTABLE_EFFECTS), Grant).default({}),
+})
+export type Protection = z.infer<typeof Protection>
+
+export const Asset = z.object({
+  id: Id,
+  name: z.string().max(255).describe('Original file name.'),
+  file: z.string().max(400).describe('Path relative to the project directory, e.g. "assets/ss_ab12.png".'),
+  mime: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml', 'image/gif', 'font/ttf', 'font/otf', 'font/woff', 'font/woff2']),
+  width: z.number().int().min(0),
+  height: z.number().int().min(0),
+  aspectRatio: z.number().min(0),
+  bytes: z.number().int().min(0),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  purpose: z.enum(ASSET_PURPOSES),
+  protection: Protection,
+  fontFamily: z.string().max(120).optional().describe('CSS family name registered for font assets.'),
+  importedAt: z.string(),
+  replacedBy: Id.optional(),
+})
+export type Asset = z.infer<typeof Asset>
+
+export const Brand = z.object({
+  name: z.string().max(120).optional(),
+  colors: z.record(z.string().max(40), Color).optional(),
+  fonts: z.record(z.string().max(40), z.string().max(300)).optional().describe('Role → CSS family list, e.g. {"heading": "Inter, sans-serif"}.'),
+  style: z.object({
+    keywords: z.array(z.string().max(40)).max(20).optional(),
+    logoProtection: z.boolean().optional(),
+    screenshotProtection: z.boolean().optional(),
+  }).passthrough().optional(),
+  notes: z.string().max(4000).optional(),
+}).passthrough()
+export type Brand = z.infer<typeof Brand>
+
+export const AuditEntry = z.object({
+  at: z.string(),
+  action: z.string().max(80),
+  detail: z.string().max(1000),
+})
+
+export const Project = z.object({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  id: Id,
+  name: z.string().min(1).max(120),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  revision: z.number().int().min(0).default(0),
+  brand: Brand.nullable().default(null),
+  assets: z.array(Asset).default([]),
+  pages: z.array(Page).default([]),
+  audit: z.array(AuditEntry).default([]),
+})
+export type Project = z.infer<typeof Project>

@@ -1,0 +1,26 @@
+shotluma-design-mcp
+Copyright (c) 2026 shotluma-design-mcp contributors. MIT License.
+
+This project is an independent derivative of Shotluma and is NOT an official
+Shotluma product. It is not affiliated with or endorsed by the Shotluma
+maintainers.
+
+Upstream: Shotluma — https://github.com/realZachi/shotluma
+  Reviewed commit: d501dbffdbc09854ee0bf8567f1c2753a80e0ec8 (v0.5.0-12-gd501dbf, 2026-10-19)
+  License: MIT, Copyright (c) 2026 Shotluma contributors
+
+Material adapted from upstream (MIT):
+  - Design guidance (copywriting rules, story arc, consistency, verify loop) from
+    src/ai/prompt.ts → src/guidelines/guidelines.ts (rewritten to be vendor-,
+    store- and device-neutral).
+  - Vector shape outlines from src/components/ShapeGraphic.tsx → src/renderer/html.ts.
+  - Structured word-highlight approach from src/ai/richtext.ts → src/renderer/html.ts.
+  - Text overflow / overlap heuristics from src/ai/measure.ts → src/validation/validate.ts.
+  - Background pattern recipes from src/styles/base.css → src/renderer/html.ts.
+
+Not redistributed: upstream device mockup bitmaps (src/assets/mockups/*.webp),
+brand assets, fonts, and documentation media. See ASSET_LICENSES.md.
+
+Third-party runtime dependencies (installed from npm, under their own licenses):
+  @modelcontextprotocol/sdk (MIT), playwright-core (Apache-2.0), sharp (Apache-2.0;
+  bundles libvips, LGPL-3.0), jszip (MIT or GPL-3.0, used under MIT), zod (MIT).
