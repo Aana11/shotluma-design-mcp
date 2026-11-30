@@ -1,12 +1,13 @@
 /**
  * Minimal read-only npm registry for release rehearsals: serves every *.tgz in a
  * folder (packuments built from each tarball's package.json). Point a scope at it
- * with an .npmrc line such as `@shotluma:registry=http://127.0.0.1:<port>/`; all
+ * with an .npmrc line such as `@shotluma:registry=http://127.0.0.1:<port>/` (or `registry=` for an unscoped package: every other package is proxied to npmjs); all
  * other packages keep coming from the public registry.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
+import https from 'node:https'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
@@ -41,6 +42,8 @@ const compareSemver = (a, b) => {
   return x.pre < y.pre ? -1 : 1
 }
 
+const UPSTREAM = 'https://registry.npmjs.org/'
+
 export function startRegistry(dir, port = 0) {
   const server = http.createServer((request, response) => {
     const url = decodeURIComponent((request.url ?? '/').split('?')[0])
@@ -70,7 +73,15 @@ export function startRegistry(dir, port = 0) {
       }
     }
     const list = Object.keys(versions).sort(compareSemver)
-    if (list.length === 0) { response.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not found"}'); return }
+    if (list.length === 0) {
+      // Not ours: proxy the packument from the public registry (its tarball URLs stay absolute).
+      const upstream = new URL(request.url ?? '/', UPSTREAM)
+      https.get(upstream, { headers: { accept: request.headers.accept ?? 'application/json' } }, (reply) => {
+        response.writeHead(reply.statusCode ?? 502, { 'content-type': reply.headers['content-type'] ?? 'application/json' })
+        reply.pipe(response)
+      }).on('error', () => response.writeHead(502).end())
+      return
+    }
     const stable = list.filter((v) => !v.includes('-'))
     const body = { name, versions, 'dist-tags': { latest: stable.at(-1) ?? list.at(-1) }, time: {} }
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))

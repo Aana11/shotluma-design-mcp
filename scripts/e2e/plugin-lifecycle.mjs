@@ -84,7 +84,9 @@ registry = await new Promise((resolve, reject) => {
   child.stdout.once('data', (chunk) => resolve({ child, url: chunk.toString().trim() }))
   child.once('exit', (code) => reject(new Error('registry exited ' + code)))
 })
-fs.writeFileSync(path.join(W, '.npmrc'), `${pkg.name.split('/')[0]}:registry=${registry.url}\n`)
+// A scoped package needs only its scope redirected; an unscoped one uses the local
+// registry for everything (other packages are proxied to npmjs).
+fs.writeFileSync(path.join(W, '.npmrc'), pkg.name.startsWith('@') ? `${pkg.name.split('/')[0]}:registry=${registry.url}\n` : `registry=${registry.url}\n`)
 step('build engine A and B, local registry', true, `${A} → ${B} at ${registry.url}`)
 
 // Isolated client environment.
