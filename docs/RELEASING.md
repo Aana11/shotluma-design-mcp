@@ -4,10 +4,10 @@
 
 ```
 GitHub repo (marketplace source)                      npm registry
-├── .agents/plugins/marketplace.json   (Codex)        @shotluma/design-mcp@X.Y.Z
+├── .agents/plugins/marketplace.json   (Codex)        shotluma-design-mcp@X.Y.Z
 ├── .claude-plugin/marketplace.json    (Claude Code)    dist/cli.js  (bundled; deps: sharp, playwright-core)
 └── plugins/shotluma-design/                                  ▲
-    ├── .codex-plugin/plugin.json   version X.Y.Z             │ npx -y @shotluma/design-mcp@X.Y.Z serve
+    ├── .codex-plugin/plugin.json   version X.Y.Z             │ npx -y shotluma-design-mcp@X.Y.Z serve
     ├── .claude-plugin/plugin.json  version X.Y.Z             │ (exact pin, never "latest")
     ├── .mcp.json  ───────────────────────────────────────────┘
     ├── skills/shotluma-design, skills/shotluma-setup
@@ -27,9 +27,9 @@ GitHub repo (marketplace source)                      npm registry
 |---|---|
 | `plugins/shotluma-design/.codex-plugin/plugin.json` | `version` |
 | `plugins/shotluma-design/.claude-plugin/plugin.json` | `version` |
-| `plugins/shotluma-design/.mcp.json` | `@shotluma/design-mcp@<version>` |
-| `plugins/shotluma-design/skills/*/SKILL.md` | `@shotluma/design-mcp@<version>` in commands |
-| `README.md`, `README.zh-CN.md` | `@shotluma/design-mcp@<version>` in commands |
+| `plugins/shotluma-design/.mcp.json` | `shotluma-design-mcp@<version>` |
+| `plugins/shotluma-design/skills/*/SKILL.md` | `shotluma-design-mcp@<version>` in commands |
+| `README.md`, `README.zh-CN.md` | `shotluma-design-mcp@<version>` in commands |
 | `.claude-plugin/marketplace.json` | plugin entry `version` |
 
 The MCP server (`initialize` → `serverInfo.version`, `get_server_info`) and the CLI (`--version`) read `package.json` at runtime. The Codex marketplace has no version field. `npm version` runs the sync automatically (the `version` lifecycle script). `npm run check:version` fails when anything is out of sync, or when `CHANGELOG.md` has no section for the version; the release workflow also checks that the tag equals the version.
@@ -50,7 +50,7 @@ node scripts/e2e/plugin-lifecycle.mjs --claude <path to claude>   # real Claude 
 
 ## One-time setup (maintainer)
 
-1. **npm scope.** Create the npm organization `shotluma` (free for public packages) or make sure your npm user owns the `@shotluma` scope. If the scope is unavailable, change `name` in `package.json` (for example to `shotluma-design-mcp`) and run `node scripts/version-sync.mjs`: every pinned reference follows the package name.
+1. **npm account.** Sign in to your personal npm account and verify your email. The public package name is `shotluma-design-mcp`; it does not need an npm organization. Check name availability before the first publish.
 2. **First publish.** Trusted publishing can only be configured for a package that already exists. Either publish 0.2.0 once by hand (`npm ci && npm run build && npm run test:package && npm publish --access public`), or add a granular npm automation token as the repository secret `NPM_TOKEN` and let the workflow publish.
 3. **Trusted publishing (recommended).** On npmjs.com → package settings → *Trusted publishers* → GitHub Actions: repository `Aana11/shotluma-design-mcp`, workflow `release.yml`, environment `release`. Then delete the `NPM_TOKEN` secret. The workflow already requests `id-token: write` and publishes with `--provenance`.
 4. **GitHub environment.** Create the environment `release` (Settings → Environments). Optionally add required reviewers so every publish needs a manual approval.
@@ -74,7 +74,7 @@ The tag starts `.github/workflows/release.yml`:
 2. full CI matrix (Windows, macOS, Linux; unit, rendering fidelity, MCP stdio, package);
 3. `npm pack`, release-artifact check of the exact tarball, plugin zip, `SHA256SUMS`;
 4. `npm publish --provenance` with dist-tag `latest` (or `beta` for `-beta.N`); skipped if already published, so the workflow can be re-run;
-5. waits until `npx @shotluma/design-mcp@X.Y.Z --version` works from the public registry;
+5. waits until `npx shotluma-design-mcp@X.Y.Z --version` works from the public registry;
 6. GitHub Release with the CHANGELOG section as notes (marked pre-release for betas);
 7. fast-forwards `stable` (and `beta`), or only `beta` for pre-releases. Users see the update only from this step on.
 
@@ -82,12 +82,12 @@ If a step fails, nothing after it happens: in particular, a version that is not 
 
 ## Rollback
 
-- **Users** pin a tag: Codex `codex plugin marketplace add Aana11/shotluma-design-mcp --ref v0.2.0`; Claude Code `…shotluma-design-mcp.git#v0.2.0`; standalone `@shotluma/design-mcp@0.2.0`.
+- **Users** pin a tag: Codex `codex plugin marketplace add Aana11/shotluma-design-mcp --ref v0.2.0`; Claude Code `…shotluma-design-mcp.git#v0.2.0`; standalone `shotluma-design-mcp@0.2.0`.
 - **Maintainer, bad release on `stable`:** move the channel back, then ship a fixed patch release:
   ```bash
   git push --force origin v0.2.0^{commit}:refs/heads/stable
-  npm dist-tag add @shotluma/design-mcp@0.2.0 latest
-  npm deprecate @shotluma/design-mcp@0.2.1 "broken, use 0.2.0 or 0.2.2"
+  npm dist-tag add shotluma-design-mcp@0.2.0 latest
+  npm deprecate shotluma-design-mcp@0.2.1 "broken, use 0.2.0 or 0.2.2"
   ```
   Never unpublish: pinned plugins reference exact versions. Because the next release fast-forwards `stable`, release the fix from a commit that contains the rollback target (normal `main` history does).
 - **Project files:** the project schema version is independent of the package version. A newer engine reads older projects; an older engine refuses newer projects with `SCHEMA_TOO_NEW`. Any schema change must bump `SCHEMA_VERSION`, add a migration in `src/project/store.ts` and be at least a minor release (major if old projects can no longer be read).

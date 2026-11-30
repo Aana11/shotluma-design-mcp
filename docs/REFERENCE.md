@@ -173,9 +173,9 @@ shotluma-design-mcp export   <project> [--out DIR] [--zip] [--project-copy] [--o
 shotluma-design-mcp version
 ```
 
-Without a global install, prefix with `npx -y @shotluma/design-mcp@<version>`. Every command except `serve` prints JSON on stdout; progress goes to stderr.
+Without a global install, prefix with `npx -y shotluma-design-mcp@<version>`. Every command except `serve` prints JSON on stdout; progress goes to stderr.
 
-The engine is also a library (`import { DesignService } from '@shotluma/design-mcp'`), independent of MCP. The pure-JavaScript dependencies are bundled into `dist/`; TypeScript users of the library types also need `zod` and `@modelcontextprotocol/sdk` installed.
+The engine is also a library (`import { DesignService } from 'shotluma-design-mcp'`), independent of MCP. The pure-JavaScript dependencies are bundled into `dist/`; TypeScript users of the library types also need `zod` and `@modelcontextprotocol/sdk` installed.
 
 ## Configuration
 

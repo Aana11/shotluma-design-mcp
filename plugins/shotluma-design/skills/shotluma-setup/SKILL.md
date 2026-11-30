@@ -5,7 +5,7 @@ description: Use to set up, verify or repair the ShotLuma Design plugin — firs
 
 # ShotLuma setup and troubleshooting
 
-The plugin starts the engine with `npx -y @shotluma/design-mcp@0.2.0 serve` (version pinned to this plugin release). Every command below uses the same pinned package so it matches the running engine. All setup steps are idempotent: running them again is safe and does not re-download anything already present.
+The plugin starts the engine with `npx -y shotluma-design-mcp@0.2.0 serve` (version pinned to this plugin release). Every command below uses the same pinned package so it matches the running engine. All setup steps are idempotent: running them again is safe and does not re-download anything already present.
 
 Run shell commands through the client's normal command tool so the user sees and approves them. Commands that download (Chromium, about 150 MB once) or change folders must be approved by the user — say what they do first. Never bypass the client sandbox or permission prompts.
 
@@ -26,7 +26,7 @@ The first start downloads the engine package into the npm cache; on a slow netwo
 ## 3. One-command initialisation
 
 ```
-npx -y @shotluma/design-mcp@0.2.0 setup
+npx -y shotluma-design-mcp@0.2.0 setup
 ```
 
 It prints JSON with `status` and `steps`:
@@ -45,14 +45,14 @@ Follow every entry in `nextSteps`. Common fixes:
 | Linux: browser starts but cannot render (missing libraries) | `sudo npx playwright-core install-deps chromium` (needs the user's password; the user runs it) |
 | No CJK font (Chinese/Japanese/Korean text falls back) | Install e.g. Noto Sans CJK, or import a font file with `import_assets` purpose `font` |
 
-`npx -y @shotluma/design-mcp@0.2.0 doctor` is the read-only variant (never downloads).
+`npx -y shotluma-design-mcp@0.2.0 doctor` is the read-only variant (never downloads).
 
 ## 4. Folder access
 
 The engine may only read and write inside allowed directories: the client's workspace/roots, the default workspace `Documents/ShotLuma`, and folders the user granted. To grant a folder **the user names**:
 
 ```
-npx -y @shotluma/design-mcp@0.2.0 allow "<folder>"
+npx -y shotluma-design-mcp@0.2.0 allow "<folder>"
 ```
 
 It is stored in the user config file (survives plugin updates) and applies after the client session restarts. `disallow "<folder>"` revokes, `allowed` lists. Grant specific project folders only — never a whole drive or the home folder.

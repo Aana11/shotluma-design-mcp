@@ -46,7 +46,7 @@ Nothing was published to npm or GitHub for these tests. npm distribution was reh
 | 0.2.0 before bundling (~110 runtime packages) | **33 s — timed out** | 2 s |
 | 0.2.0 as released (bundled; 7 runtime packages) | 22 s — connected | 1.8 s |
 
-Cold-start time depends on network speed. On a slow connection the first start can still exceed 30 s; the README and the setup skill cover this (`npx -y @shotluma/design-mcp@0.2.0 setup` once, then reconnect). The Codex manifest sets `startup_timeout_sec = 180`.
+Cold-start time depends on network speed. On a slow connection the first start can still exceed 30 s; the README and the setup skill cover this (`npx -y shotluma-design-mcp@0.2.0 setup` once, then reconnect). The Codex manifest sets `startup_timeout_sec = 180`.
 
 ## Not verified here
 
@@ -55,6 +55,6 @@ Cold-start time depends on network speed. On a slow connection the first start c
 | Codex client install, update and uninstall | Not run: no Codex CLI on PATH, and the maintainer asked to skip local Codex verification. The Codex manifest, `.mcp.json` and marketplace follow the official format (field names checked against OpenAI's plugin docs and Codex's own bundled plugins) and pass `check:plugin` |
 | Codex on Windows starting `npx` | Unknown whether Codex resolves `npx.cmd` without a shell. Claude Code does (verified). If it fails, the standalone `cmd /c npx …` config in the README is the workaround |
 | Marketplace from GitHub with `#stable` / `--ref stable` | Needs the branch on GitHub. Verified only that Claude Code parses `https://…git#stable` as a branch ref (the clone failed because `stable` does not exist yet) and that plain `owner/repo` clones the public repository |
-| npm publish, trusted publishing, GitHub Release, channel branch update | Workflow written, not executed (needs the npm scope, repository settings and a pushed tag) |
+| npm publish, trusted publishing, GitHub Release, channel branch update | Workflow written, not executed (needs npm publishing access, repository settings and a pushed tag) |
 | macOS, Linux | CI matrix configured (ubuntu Node 20/22, macOS, Windows), not yet run |
 | `setup` downloading Chromium | Not run on this machine (a Playwright Chromium was already present, and `setup` was not run against the real user folders). The download path is Playwright's own `install chromium` |

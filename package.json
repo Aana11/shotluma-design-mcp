@@ -1,5 +1,5 @@
 {
-  "name": "@shotluma/design-mcp",
+  "name": "shotluma-design-mcp",
   "version": "0.2.0",
   "description": "Local, model-agnostic MCP design engine (ShotLuma Design): AI makes design decisions, a headless renderer composes them deterministically, and original screenshots/logos stay byte-exact protected layers.",
   "type": "module",

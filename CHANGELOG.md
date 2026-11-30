@@ -9,10 +9,10 @@ The release workflow publishes the section matching the tag as the GitHub Releas
 
 ## [0.2.0] - 2026-11-30
 
-Plugin release: ShotLuma Design can now be installed as a Codex plugin or a Claude Code plugin from this repository's marketplace, and the engine is distributed on npm as `@shotluma/design-mcp`.
+Plugin release: ShotLuma Design can now be installed as a Codex plugin or a Claude Code plugin from this repository's marketplace, and the engine is distributed on npm as `shotluma-design-mcp`.
 
 ### Added
-- Codex plugin (`plugins/shotluma-design/.codex-plugin/plugin.json`) and Claude Code plugin (`.claude-plugin/plugin.json`) sharing one `.mcp.json`, which runs the engine with an exact pinned version: `npx -y @shotluma/design-mcp@<version> serve`.
+- Codex plugin (`plugins/shotluma-design/.codex-plugin/plugin.json`) and Claude Code plugin (`.claude-plugin/plugin.json`) sharing one `.mcp.json`, which runs the engine with an exact pinned version: `npx -y shotluma-design-mcp@<version> serve`.
 - Marketplace catalogs `shotluma` for Codex (`.agents/plugins/marketplace.json`) and Claude Code (`.claude-plugin/marketplace.json`).
 - Skills: `shotluma-design` (when and how to use the tools, screenshot-preservation rules) and `shotluma-setup` (first run, diagnostics, folder access, updates).
 - MCP tool `get_server_info`: running version, project schema version, Node/platform, allowed directories, browser status, optional render/export self-test.
@@ -23,7 +23,7 @@ Plugin release: ShotLuma Design can now be installed as a Codex plugin or a Clau
 - English and Chinese user documentation.
 
 ### Changed
-- npm package renamed from `shotluma-design-mcp` (never published) to `@shotluma/design-mcp`. The CLI binary keeps the name `shotluma-design-mcp`.
+- The public npm package and CLI binary both use the name `shotluma-design-mcp`. No npm organization is required.
 - `doctor` now runs a real create → import → render → PNG export self-test and reports fonts as available/missing.
 - When started by the CLI without `--allow`, the working directory is no longer allowed if it is a filesystem root, the home folder itself, or a package/plugin installation folder; the default workspace and user-granted folders are allowed instead.
 

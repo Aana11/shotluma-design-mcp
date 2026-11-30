@@ -62,7 +62,7 @@ claude plugin install shotluma-design@shotluma
 每次下载或执行命令前，助手都会照常请求你的确认。你也可以自己运行：
 
 ```bash
-npx -y @shotluma/design-mcp@0.2.0 setup
+npx -y shotluma-design-mcp@0.2.0 setup
 ```
 
 如果第一次启动时提示 ShotLuma 服务**连接超时**（网络较慢），先运行一次上面的命令，然后重新连接：Claude Code 中输入 `/mcp`，Codex 中新建会话。
@@ -74,7 +74,7 @@ npx -y @shotluma/design-mcp@0.2.0 setup
 ShotLuma 可以读写当前项目文件夹、`Documents/ShotLuma`，以及你授权的文件夹。授权其他文件夹：
 
 ```bash
-npx -y @shotluma/design-mcp@0.2.0 allow "D:\设计\春季活动"
+npx -y shotluma-design-mcp@0.2.0 allow "D:\设计\春季活动"
 ```
 
 ## 更新
@@ -110,14 +110,14 @@ npx -y @shotluma/design-mcp@0.2.0 allow "D:\设计\春季活动"
 
 ## 独立 MCP Server（任意客户端）
 
-引擎以 [`@shotluma/design-mcp`](https://www.npmjs.com/package/@shotluma/design-mcp) 发布在 npm，使用 stdio 传输 MCP：
+引擎以 [`shotluma-design-mcp`](https://www.npmjs.com/package/shotluma-design-mcp) 发布在 npm，使用 stdio 传输 MCP：
 
 ```json
 {
   "mcpServers": {
     "shotluma-design": {
       "command": "npx",
-      "args": ["-y", "@shotluma/design-mcp@0.2.0"]
+      "args": ["-y", "shotluma-design-mcp@0.2.0"]
     }
   }
 }
@@ -125,8 +125,8 @@ npx -y @shotluma/design-mcp@0.2.0 allow "D:\设计\春季活动"
 
 - 建议如上锁定具体版本；也可用 `@latest`（正式版）或 `@beta`（预发布）。
 - 在 args 中加入 `"--allow", "/path/to/folder"` 可直接授权文件夹。
-- Windows 上无法直接启动 `npx` 的客户端请改用 `"command": "cmd", "args": ["/c", "npx", "-y", "@shotluma/design-mcp@0.2.0"]`。
-- Codex `config.toml` 写法：`[mcp_servers.shotluma-design]`，`command = "npx"`，`args = ["-y", "@shotluma/design-mcp@0.2.0"]`，`startup_timeout_sec = 180`。
+- Windows 上无法直接启动 `npx` 的客户端请改用 `"command": "cmd", "args": ["/c", "npx", "-y", "shotluma-design-mcp@0.2.0"]`。
+- Codex `config.toml` 写法：`[mcp_servers.shotluma-design]`，`command = "npx"`，`args = ["-y", "shotluma-design-mcp@0.2.0"]`，`startup_timeout_sec = 180`。
 - 不要同时配置独立 Server 和插件，否则每个工具都会出现两次。
 
 ## 常见问题
@@ -134,13 +134,13 @@ npx -y @shotluma/design-mcp@0.2.0 allow "D:\设计\春季活动"
 | 现象 | 解决办法 |
 |---|---|
 | 看不到 ShotLuma 工具 | 安装后需新建会话；确认 `node --version` ≥ 20.10；让助手运行 shotluma-setup Skill |
-| 首次启动连接超时 | 运行一次 `npx -y @shotluma/design-mcp@0.2.0 setup`，然后重新连接（Claude Code 用 `/mcp`，Codex 新建会话） |
+| 首次启动连接超时 | 运行一次 `npx -y shotluma-design-mcp@0.2.0 setup`，然后重新连接（Claude Code 用 `/mcp`，Codex 新建会话） |
 | `BROWSER_NOT_FOUND` | 运行 `setup`（会下载 Chromium），或安装 Chrome/Edge，或设置 `SHOTLUMA_BROWSER_PATH` |
 | Linux 浏览器无法启动 | `sudo npx playwright-core install-deps chromium` 安装 Chromium 所需系统库 |
 | `PATH_NOT_ALLOWED` | 把文件放到 `Documents/ShotLuma` 或当前项目中，或运行 `allow "<文件夹>"` 后新建会话 |
 | 中日韩文字显示方框或字体不对 | 安装 CJK 字体，或把字体文件导入工程（`purpose: "font"`） |
 | 工具重复出现 | 删除客户端 MCP 配置中独立的 `shotluma-design` 条目，只保留插件 |
-| 其他问题 | `npx -y @shotluma/design-mcp@0.2.0 doctor` 会输出完整诊断，提交 [Issue](https://github.com/Aana11/shotluma-design-mcp/issues) 时请附上 |
+| 其他问题 | `npx -y shotluma-design-mcp@0.2.0 doctor` 会输出完整诊断，提交 [Issue](https://github.com/Aana11/shotluma-design-mcp/issues) 时请附上 |
 
 更多错误码见[参考文档](docs/REFERENCE.md)（英文）。
 

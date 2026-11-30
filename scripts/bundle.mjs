@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Bundles the pure-JavaScript runtime dependencies (MCP SDK and its tree, zod,
- * jszip) into dist/ so that `npx @shotluma/design-mcp` installs only the native /
+ * jszip) into dist/ so that `npx shotluma-design-mcp` installs only the native /
  * binary-managing packages (sharp, playwright-core). This cuts the first-start
  * install from ~110 packages to a handful, which keeps MCP clients' startup
  * timeouts from expiring on a cold npm cache.

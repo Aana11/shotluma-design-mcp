@@ -62,7 +62,7 @@ The first start downloads the engine package (about 30 MB) into the npm cache. T
 You approve each download or command in your assistant as usual. You can also run it yourself:
 
 ```bash
-npx -y @shotluma/design-mcp@0.2.0 setup
+npx -y shotluma-design-mcp@0.2.0 setup
 ```
 
 If the assistant reports that the ShotLuma server *timed out* on the very first start (slow network), run the command above once, then reconnect: `/mcp` in Claude Code, or start a new Codex session.
@@ -74,7 +74,7 @@ If the assistant reports that the ShotLuma server *timed out* on the very first 
 ShotLuma can read and write in the current project folder, in `Documents/ShotLuma`, and in folders you allow. To allow another folder:
 
 ```bash
-npx -y @shotluma/design-mcp@0.2.0 allow "D:\Designs\Spring campaign"
+npx -y shotluma-design-mcp@0.2.0 allow "D:\Designs\Spring campaign"
 ```
 
 ## Update
@@ -110,14 +110,14 @@ Uninstalling removes the plugin and its tools. It does **not** delete your proje
 
 ## Standalone MCP server (any client)
 
-The engine is on npm as [`@shotluma/design-mcp`](https://www.npmjs.com/package/@shotluma/design-mcp) and speaks MCP over stdio:
+The engine is on npm as [`shotluma-design-mcp`](https://www.npmjs.com/package/shotluma-design-mcp) and speaks MCP over stdio:
 
 ```json
 {
   "mcpServers": {
     "shotluma-design": {
       "command": "npx",
-      "args": ["-y", "@shotluma/design-mcp@0.2.0"]
+      "args": ["-y", "shotluma-design-mcp@0.2.0"]
     }
   }
 }
@@ -125,8 +125,8 @@ The engine is on npm as [`@shotluma/design-mcp`](https://www.npmjs.com/package/@
 
 - Pin an exact version as shown (recommended), or use `@latest` (stable) or `@beta` (pre-releases).
 - Add `"--allow", "/path/to/folder"` to the args to allow folders without `allow`.
-- On Windows, clients that cannot start `npx` directly need `"command": "cmd", "args": ["/c", "npx", "-y", "@shotluma/design-mcp@0.2.0"]`.
-- Codex `config.toml` equivalent: `[mcp_servers.shotluma-design]` with `command = "npx"`, `args = ["-y", "@shotluma/design-mcp@0.2.0"]` and `startup_timeout_sec = 180`.
+- On Windows, clients that cannot start `npx` directly need `"command": "cmd", "args": ["/c", "npx", "-y", "shotluma-design-mcp@0.2.0"]`.
+- Codex `config.toml` equivalent: `[mcp_servers.shotluma-design]` with `command = "npx"`, `args = ["-y", "shotluma-design-mcp@0.2.0"]` and `startup_timeout_sec = 180`.
 - Do not configure the standalone server and the plugin at the same time, or every tool appears twice.
 
 ## Troubleshooting
@@ -134,13 +134,13 @@ The engine is on npm as [`@shotluma/design-mcp`](https://www.npmjs.com/package/@
 | Symptom | Fix |
 |---|---|
 | ShotLuma tools do not appear | Start a new session after installing. Check `node --version` (≥ 20.10). Ask the assistant to run the shotluma-setup skill |
-| Server *timed out* on first start | Run `npx -y @shotluma/design-mcp@0.2.0 setup` once, then reconnect (`/mcp` in Claude Code, new session in Codex) |
+| Server *timed out* on first start | Run `npx -y shotluma-design-mcp@0.2.0 setup` once, then reconnect (`/mcp` in Claude Code, new session in Codex) |
 | `BROWSER_NOT_FOUND` | Run `setup` (downloads Chromium), or install Chrome/Edge, or set `SHOTLUMA_BROWSER_PATH` |
 | Linux: browser fails to start | `sudo npx playwright-core install-deps chromium` installs the system libraries Chromium needs |
 | `PATH_NOT_ALLOWED` | Put files in `Documents/ShotLuma` or the current project, or run `allow "<folder>"`, then start a new session |
 | Chinese/Japanese/Korean text shows boxes or another font | Install a CJK font, or import one into the project (`purpose: "font"`) |
 | Tools appear twice | Remove the standalone `shotluma-design` MCP entry from the client's MCP config and keep the plugin |
-| Anything else | `npx -y @shotluma/design-mcp@0.2.0 doctor` prints a full diagnosis. Please include its output in [issues](https://github.com/Aana11/shotluma-design-mcp/issues) |
+| Anything else | `npx -y shotluma-design-mcp@0.2.0 doctor` prints a full diagnosis. Please include its output in [issues](https://github.com/Aana11/shotluma-design-mcp/issues) |
 
 More error codes are covered in the [reference](docs/REFERENCE.md).
 

@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a tag vX.Y.Z (stable) or vX.Y.Z-beta.N (pre-release) publishes:
-#   npm @shotluma/design-mcp (dist-tag latest / beta, with provenance),
+#   npm shotluma-design-mcp (dist-tag latest / beta, with provenance),
 #   a GitHub Release (npm tarball, plugin zip, SHA256SUMS, notes from CHANGELOG),
 #   and moves the marketplace channel branch (stable / beta) to the tagged commit
 #   only after the npm version is confirmed installable.
@@ -121,7 +121,7 @@ jobs:
             echo "### Install / update"
             echo "- Codex: \`codex plugin marketplace add Aana11/shotluma-design-mcp --ref ${CHANNEL}\`, then install **ShotLuma Design** from the plugin directory."
             echo "- Claude Code: \`/plugin marketplace add https://github.com/Aana11/shotluma-design-mcp.git#${CHANNEL}\`, then \`/plugin install shotluma-design@shotluma\`."
-            echo "- Standalone MCP: \`npx -y @shotluma/design-mcp@${VERSION}\`"
+            echo "- Standalone MCP: \`npx -y shotluma-design-mcp@${VERSION}\`"
             echo
             echo "Verify downloads with \`sha256sum -c SHA256SUMS\`."
           } >> release/NOTES.md
