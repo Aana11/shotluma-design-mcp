@@ -195,7 +195,7 @@ describe('canvas sizes, text and fonts', () => {
     const codes = page.issues.map((issue) => `${issue.code}:${issue.layerId}`)
     expect(codes).toContain('TEXT_OVERFLOW:tight')
     expect(codes).toContain('FONT_MISSING:nofont')
-    expect(codes.some((entry) => entry.endsWith(':multi') && entry.startsWith('FONT_MISSING'))).toBe(false)
+    expect(codes.some((entry) => entry.endsWith(':multi') && entry.startsWith('FONT_MISSING')), `fonts reported for "multi": ${JSON.stringify(multi['font'])}`).toBe(false)
     expect((multi['font'] as { status: string }).status).not.toBe('missing')
   })
 

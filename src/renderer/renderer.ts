@@ -69,6 +69,8 @@ export type RenderRequest = {
 }
 
 const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math'])
+/** Weight/style words a platform may append to a family name (letters/digits only, lowercase). */
+const STYLE_SUFFIX = /^(?:(?:ultra|extra|semi|demi)?(?:thin|hairline|light|regular|normal|book|medium|bold|heavy|black)|italic|oblique|roman|w\d)*$/
 
 type CdpFont = { familyName: string; postScriptName?: string; isCustomFont: boolean; glyphCount: number }
 
@@ -268,6 +270,23 @@ const MEASURE_SCRIPT = `(() => {
   return out;
 })()`
 
+const alnum = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+
+/**
+ * True when a font name reported by Chromium is the requested CSS family. Platforms
+ * report faces differently: "PingFang SC" may come back as "PingFangSC-Semibold"
+ * (macOS, PostScript-style) and "Segoe UI" as "Segoe UI Semibold". Only a weight/style
+ * suffix may follow the family, so "Arial" does not match "Arial Rounded MT".
+ */
+export function fontNameMatches(reported: string, requested: string): boolean {
+  const a = reported.toLowerCase()
+  const b = requested.toLowerCase()
+  if (a === b || a.startsWith(`${b} `)) return true
+  const na = alnum(a)
+  const nb = alnum(b)
+  return nb.length >= 3 && na.startsWith(nb) && STYLE_SUFFIX.test(na.slice(nb.length))
+}
+
 /** Asks Chromium which platform fonts actually rendered each text layer (detects silent fallback). */
 async function checkFonts(context: BrowserContext, tab: import('playwright-core').Page, page: Page, registered: Set<string>): Promise<FontReport[]> {
   const texts: { layerId: string; families: string[]; highlightFamilies: string[] }[] = []
@@ -306,11 +325,7 @@ async function checkFonts(context: BrowserContext, tab: import('playwright-core'
       const requested = [...text.families, ...text.highlightFamilies]
       const named = text.families.filter((family) => !GENERIC.has(family.toLowerCase()))
       const usedList = [...used.values()].sort((a, b) => b.glyphs - a.glyphs)
-      const sameName = (font: { family: string }, family: string) => {
-        const a = font.family.toLowerCase()
-        const b = family.toLowerCase()
-        return a === b || a.startsWith(`${b} `) || a.replace(/\s+/g, '') === b.replace(/\s+/g, '')
-      }
+      const sameName = (font: { family: string }, family: string) => fontNameMatches(font.family, family)
       // Imported fonts are registered under the user's family name, which may differ from the file's internal name.
       const matches = (family: string) => usedList.some((font) => sameName(font, family) || (font.custom && registered.has(family.toLowerCase())))
       let status: FontReport['status']
