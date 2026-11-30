@@ -27,7 +27,13 @@
 codex plugin marketplace add Aana11/shotluma-design-mcp --ref stable
 ```
 
-然后在 Codex 的插件目录中选择 **ShotLuma** 市场，安装 **ShotLuma Design**。新建对话，输入：“安装并检查 ShotLuma Design，做一次测试渲染”。
+然后在 Codex 的插件目录中选择 **ShotLuma** 市场，安装 **ShotLuma Design**；也可以在终端中安装：
+
+```bash
+codex plugin add shotluma-design@shotluma
+```
+
+新建对话，输入：“安装并检查 ShotLuma Design，做一次测试渲染”。
 
 ### Claude Code
 
@@ -67,6 +73,8 @@ npx -y shotluma-design-mcp@0.2.0 setup
 
 如果第一次启动时提示 ShotLuma 服务**连接超时**（网络较慢），先运行一次上面的命令，然后重新连接：Claude Code 中输入 `/mcp`，Codex 中新建会话。
 
+**Codex：安装后的第一次对话可能看不到 ShotLuma 工具。** Codex 在后台启动引擎，首次启动需要下载（10–30 秒），在此之前给出的回复会说工具不可用。新建一次对话即可，或先运行上面的 setup 命令。之后每次启动约 2 秒。
+
 ### 开始使用
 
 > 用 `文档/ShotLuma/shots` 里的三张截图，做三张 1290×2796 的应用商店宣传图，风格简洁安静。截图保持原样，先给我看布局，再导出 PNG。
@@ -92,7 +100,7 @@ npx -y shotluma-design-mcp@0.2.0 allow "D:\设计\春季活动"
 
 | 客户端 | 操作 |
 |---|---|
-| Codex | 在插件目录中卸载 ShotLuma Design（或在配置中把 `shotluma-design@shotluma` 设为 `enabled = false` 以停用），然后 `codex plugin marketplace remove shotluma` |
+| Codex | 在插件目录中卸载 ShotLuma Design，或运行 `codex plugin remove shotluma-design@shotluma`，然后 `codex plugin marketplace remove shotluma` |
 | Claude Code | `/plugin uninstall shotluma-design@shotluma`（或 `claude plugin uninstall …`），然后 `/plugin marketplace remove shotluma` |
 
 卸载只移除插件及其工具，**不会**删除你的设计工程、导出文件、导入的截图或 `Documents/ShotLuma`。如需彻底清理，可删除用户配置目录（见[文件位置](docs/REFERENCE.md#file-locations)）；若没有其他工具使用，也可以删除 `ms-playwright` 浏览器缓存。重新安装后，已有工程可以继续使用。
@@ -133,7 +141,7 @@ npx -y shotluma-design-mcp@0.2.0 allow "D:\设计\春季活动"
 
 | 现象 | 解决办法 |
 |---|---|
-| 看不到 ShotLuma 工具 | 安装后需新建会话；确认 `node --version` ≥ 20.10；让助手运行 shotluma-setup Skill |
+| 看不到 ShotLuma 工具 | 安装后需新建会话（Codex 的第一次对话可能在引擎下载完成前就已开始）；确认 `node --version` ≥ 20.10；让助手运行 shotluma-setup Skill |
 | 首次启动连接超时 | 运行一次 `npx -y shotluma-design-mcp@0.2.0 setup`，然后重新连接（Claude Code 用 `/mcp`，Codex 新建会话） |
 | `BROWSER_NOT_FOUND` | 运行 `setup`（会下载 Chromium），或安装 Chrome/Edge，或设置 `SHOTLUMA_BROWSER_PATH` |
 | Linux 浏览器无法启动 | `sudo npx playwright-core install-deps chromium` 安装 Chromium 所需系统库 |
@@ -166,9 +174,10 @@ ShotLuma 遵循[语义化版本](https://semver.org/lang/zh-CN/)：**主版本**
 
 | 平台 | 状态 |
 |---|---|
-| Windows 11 x64、Node 24、Claude Code 2.1 | 已实测：插件安装、更新、卸载、重装，MCP、渲染与导出（见[测试报告](docs/TEST_REPORT.md)） |
-| Linux x64、macOS（arm64/x64）、Windows（CI） | 由 CI 矩阵覆盖（单元、渲染保真、MCP stdio、npm 包测试），未人工验证 |
-| Codex | Manifest 与市场配置遵循 Codex 官方插件格式并通过校验；尚**未**在真实 Codex 客户端中完成安装验证 |
+| Windows 11 x64、Node 24、Codex CLI 0.167 | 已用正式发布的 0.2.0 实测：从 GitHub `stable` 添加市场、安装插件、调用 MCP 工具、渲染并导出 PNG（见[测试报告](docs/TEST_REPORT.md)） |
+| Windows 11 x64、Node 24、Claude Code 2.1 | 已实测：用正式发布的 0.2.0 从 GitHub `stable` 安装；在本地发布演练中完成安装、更新、卸载、重装，MCP、渲染与导出 |
+| Linux x64（Node 20、22）、macOS arm64、Windows x64（CI） | 由 CI 矩阵覆盖：单元、渲染保真、MCP stdio、npm 包干净安装并导出 PNG；未人工验证 |
+| macOS x64、Linux arm64 | 预计可用（Node、sharp、Chromium 均支持），未测试 |
 
 ## 开发者
 

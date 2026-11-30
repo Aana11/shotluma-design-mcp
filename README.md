@@ -27,7 +27,13 @@ You need **[Node.js](https://nodejs.org) 20.10 or newer**. Everything else is se
 codex plugin marketplace add Aana11/shotluma-design-mcp --ref stable
 ```
 
-Then open the plugin directory in Codex, choose the **ShotLuma** marketplace and install **ShotLuma Design**. Start a new conversation and say *"Set up ShotLuma Design and run a test render"*.
+Then open the plugin directory in Codex, choose the **ShotLuma** marketplace and install **ShotLuma Design**, or install it from the terminal:
+
+```bash
+codex plugin add shotluma-design@shotluma
+```
+
+Start a new conversation and say *"Set up ShotLuma Design and run a test render"*.
 
 ### Claude Code
 
@@ -67,6 +73,8 @@ npx -y shotluma-design-mcp@0.2.0 setup
 
 If the assistant reports that the ShotLuma server *timed out* on the very first start (slow network), run the command above once, then reconnect: `/mcp` in Claude Code, or start a new Codex session.
 
+**Codex: the first conversation after installing may not see the ShotLuma tools.** Codex starts the engine in the background, and the first start downloads it (10 to 30 seconds); a reply written before that finishes says the tools are unavailable. Start a new conversation once, or run the setup command above first. Later starts take about 2 seconds.
+
 ### Use it
 
 > Use the three screenshots in `Documents/ShotLuma/shots` to make three 1290×2796 App Store images with a calm, minimal style. Keep the screenshots exactly as they are. Show me the layout first, then export PNGs.
@@ -92,7 +100,7 @@ An update switches the plugin to a new pinned engine version. It never touches y
 
 | Client | Command |
 |---|---|
-| Codex | Uninstall ShotLuma Design in the plugin directory (or set `enabled = false` for `shotluma-design@shotluma` to disable it), then `codex plugin marketplace remove shotluma` |
+| Codex | Uninstall ShotLuma Design in the plugin directory, or `codex plugin remove shotluma-design@shotluma`, then `codex plugin marketplace remove shotluma` |
 | Claude Code | `/plugin uninstall shotluma-design@shotluma` (or `claude plugin uninstall …`), then `/plugin marketplace remove shotluma` |
 
 Uninstalling removes the plugin and its tools. It does **not** delete your projects, exports, imported screenshots or `Documents/ShotLuma`. To remove everything else as well, delete the user config folder (see [file locations](docs/REFERENCE.md#file-locations)) and, if no other tool uses it, the `ms-playwright` browser cache. If you reinstall later, your existing projects open as before.
@@ -133,7 +141,7 @@ The engine is on npm as [`shotluma-design-mcp`](https://www.npmjs.com/package/sh
 
 | Symptom | Fix |
 |---|---|
-| ShotLuma tools do not appear | Start a new session after installing. Check `node --version` (≥ 20.10). Ask the assistant to run the shotluma-setup skill |
+| ShotLuma tools do not appear | Start a new session after installing (in Codex the very first conversation can start before the engine has finished downloading). Check `node --version` (≥ 20.10). Ask the assistant to run the shotluma-setup skill |
 | Server *timed out* on first start | Run `npx -y shotluma-design-mcp@0.2.0 setup` once, then reconnect (`/mcp` in Claude Code, new session in Codex) |
 | `BROWSER_NOT_FOUND` | Run `setup` (downloads Chromium), or install Chrome/Edge, or set `SHOTLUMA_BROWSER_PATH` |
 | Linux: browser fails to start | `sudo npx playwright-core install-deps chromium` installs the system libraries Chromium needs |
@@ -166,9 +174,10 @@ Newer engines open older projects. Older engines refuse newer projects with `SCH
 
 | Platform | Status |
 |---|---|
-| Windows 11 x64, Node 24, Claude Code 2.1 | Verified: plugin install, update, uninstall and reinstall, MCP, render and export (see [test report](docs/TEST_REPORT.md)) |
-| Linux x64, macOS (arm64/x64), Windows (CI) | Covered by the CI matrix (unit, rendering fidelity, MCP stdio, npm package tests). Not manually verified |
-| Codex | Manifest and marketplace follow the official Codex plugin format and pass validation. Installing through a real Codex client has **not** been verified yet |
+| Windows 11 x64, Node 24, Codex CLI 0.167 | Verified with the published 0.2.0: marketplace from GitHub `stable`, plugin install, MCP tools, render and PNG export (see [test report](docs/TEST_REPORT.md)) |
+| Windows 11 x64, Node 24, Claude Code 2.1 | Verified: install from GitHub `stable` with the published 0.2.0; install, update, uninstall and reinstall, MCP, render and export in a local release rehearsal |
+| Linux x64 (Node 20, 22), macOS arm64, Windows x64 (CI) | Covered by the CI matrix: unit, rendering fidelity, MCP stdio, clean install of the npm tarball with PNG export. Not manually verified |
+| macOS x64, Linux arm64 | Expected to work (Node, sharp and Chromium support them); not tested |
 
 ## For developers
 

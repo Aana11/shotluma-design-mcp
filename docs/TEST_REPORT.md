@@ -1,20 +1,61 @@
 # Test report — 0.2.0 plugin release
 
-Date: 2026-11-30. Machine: Windows 11 Pro x64 (10.0.26300), Node.js 24.16.0, npm 12.0.2, Claude Code 2.1.330, Playwright Chromium 1234.
+Date: 2026-11-30. Machine: Windows 11 Pro x64 (10.0.26300), Node.js 24.16.0, npm 12.0.2, Claude Code 2.1.330, Codex CLI 0.167.0-alpha.3.2, Playwright Chromium 1234.
 
-Nothing was published to npm or GitHub for these tests. npm distribution was rehearsed with a local registry (`scripts/e2e/local-registry.mjs`) that serves real `npm pack` tarballs; all other packages came from the public registry.
+Two phases:
 
-## Verified on this machine
+1. **Release acceptance**: the published `shotluma-design-mcp@0.2.0` from npm, the GitHub Release `v0.2.0` and the `stable` marketplace branch, installed in real clients.
+2. **Pre-release rehearsal**: local checks and a full install/update/uninstall cycle against a local registry that serves real `npm pack` tarballs (`scripts/e2e/local-registry.mjs`), before anything was published.
+
+## 1. Release acceptance (published 0.2.0)
+
+Release pipeline: tag `v0.2.0` on merge commit `6d536f6` → [Release run 46416663107](https://github.com/Aana11/shotluma-design-mcp/actions/runs/46416663107): version check, full test matrix, npm publish with provenance, install check from the public registry, GitHub Release, `stable`/`beta` branches. Every step succeeded.
+
+| Check | Result |
+|---|---|
+| `npm view shotluma-design-mcp@0.2.0 version` | `0.2.0`; dist-tag `latest` = `0.2.0` |
+| `npx -y shotluma-design-mcp@0.2.0 --version` in an empty folder with an empty npm cache | `0.2.0` (cold download 25 s) |
+| [GitHub Release v0.2.0](https://github.com/Aana11/shotluma-design-mcp/releases/tag/v0.2.0) assets | `shotluma-design-mcp-0.2.0.tgz`, `shotluma-design-plugin-0.2.0.zip`, `SHA256SUMS`; `sha256sum -c` passes; the release tarball is byte-identical to the npm tarball |
+| Marketplace channel | `stable` and `beta` point at `6d536f6` |
+
+### Codex (Codex CLI 0.167, Windows, the developer's own Codex setup)
+
+| Step | Result |
+|---|---|
+| `codex plugin marketplace add Aana11/shotluma-design-mcp --ref stable` | ✔ cloned `https://github.com/Aana11/shotluma-design-mcp.git#stable` |
+| `codex plugin add shotluma-design@shotluma` | ✔ installed, enabled, 0.2.0 in `~/.codex/plugins/cache/shotluma/shotluma-design/0.2.0` |
+| `codex mcp get shotluma-design` | ✔ stdio, `npx -y shotluma-design-mcp@0.2.0 serve`, `startup_timeout_sec: 180` |
+| Codex session (`codex exec`) calling the MCP tools | ✔ `get_server_info` (0.2.0, self-test PNG in 517 ms) → `create_project` → `apply_operations` (background + text) → `export_design`: a valid 1080×1350 PNG, checked visually |
+| `config.toml` changes | only the `shotluma` marketplace entry and the plugin's `enabled = true` |
+
+**Finding: the first Codex conversation after installing did not see the tools.** Codex launched `npx` (the engine appeared in the npm cache at that moment), but the first start downloads the engine (≈25 s) and the reply was written before the server was ready. The next conversation, with a warm cache (≈2 s start), used all tools. The README tells users to start a new conversation once, or to run `setup` first.
+
+This also settles a pre-release open question: Codex on Windows starts `npx` from `.mcp.json` without a `cmd /c` wrapper.
+
+### Claude Code (2.1.330, Windows, isolated config)
+
+| Step | Result |
+|---|---|
+| `claude plugin marketplace add https://github.com/Aana11/shotluma-design-mcp.git#stable` | ✔ |
+| `claude plugin install shotluma-design@shotluma` | ✔ 0.2.0 |
+| `claude mcp list` | ✔ `plugin:shotluma-design:shotluma-design: npx -y shotluma-design-mcp@0.2.0 serve - ✔ Connected` (engine from public npm) |
+
+### CI on the released commit
+
+Linux x64 (Node 20, 22), Windows x64 (Node 22) and macOS arm64 (Node 22): type check, 76 unit/rendering/MCP tests, `doctor`, and `check-package.mjs` (clean install of the packed tarball, stdio MCP handshake, render + PNG export self-test) all pass. macOS CI found two problems before release, now fixed: localized font names (`蘋方-簡` for PingFang SC) caused false `FONT_MISSING` reports, and an inherited `npm_config_allow_scripts` broke `npm run test:package`.
+
+## 2. Pre-release rehearsal
 
 | Area | How | Result |
 |---|---|---|
 | Type check | `npm run typecheck` | pass |
-| Unit, rendering fidelity, MCP stdio | `npm test` — 8 files, 73 tests (62 existing + 11 new), including byte-exact screenshot fidelity, 1:1 pixel equality, occlusion proof, full design loop over stdio with the official SDK client, restart and reopen | pass |
-| Version consistency | `npm run check:version` / `--tag v0.2.0` | pass; wrong tag rejected |
-| Plugin and marketplace manifests | `npm run check:plugin`; `claude plugin validate .` and `claude plugin validate plugins/shotluma-design` | pass (Claude Code lists 1 stdio MCP server and 2 skills) |
-| npm package | `node scripts/check-package.mjs`: pack (43 files, 402 KB), file allow/deny list, clean `--omit=dev` install of the tarball (7 packages, no TypeScript), CLI `--version`, stdio MCP (`initialize` version, 11 tools, `get_server_info` with render + PNG export self-test), no protocol noise on stdout | pass |
+| Unit, rendering fidelity, MCP stdio | `npm test`: 9 files, 76 tests, including byte-exact screenshot fidelity, 1:1 pixel equality, occlusion proof, the full design loop over stdio with the official SDK client, restart and reopen, and font-name matching across platforms | pass |
+| Version consistency | `npm run check:version` / `--tag v0.2.0` | pass; a wrong tag is rejected |
+| Plugin and marketplace manifests | `npm run check:plugin`; `claude plugin validate .` and `claude plugin validate plugins/shotluma-design` | pass (1 stdio MCP server, 2 skills) |
+| npm package | `npm run test:package`: pack (44 files, 405 KB), file allow/deny list, clean `--omit=dev` install (7 packages on Windows, no TypeScript), CLI `--version`, stdio MCP (`initialize` version, 11 tools, `get_server_info` render + PNG export self-test), no protocol noise on stdout | pass |
 | Standalone MCP (non-plugin) | integration test drives `node dist/cli.js --allow …` over stdio | pass |
-| Install from marketplace | `scripts/e2e/plugin-lifecycle.mjs` with the real Claude Code CLI, isolated `CLAUDE_CONFIG_DIR`, npm cache and ShotLuma config | 19/19 steps pass (below) |
+| Codex manifest (isolated `CODEX_HOME`, local marketplace folder) | `codex plugin marketplace add`, `codex plugin add`, `codex mcp list` | ✔ installed and registered |
+| Install, update, uninstall (Claude Code) | `scripts/e2e/plugin-lifecycle.mjs`, isolated `CLAUDE_CONFIG_DIR`, npm cache and ShotLuma config | 19/19 steps pass (below) |
 
 ### Plugin lifecycle (Claude Code, `scripts/e2e/plugin-lifecycle.mjs`)
 
@@ -22,8 +63,8 @@ Nothing was published to npm or GitHub for these tests. npm distribution was reh
 |---|---|
 | Build engine A (0.2.0) and B (0.2.1-e2e.1), serve them from a local registry | ✔ |
 | `claude plugin marketplace add <marketplace folder>` | ✔ |
-| `claude plugin install shotluma-design@shotluma` → installed 0.2.0 in `plugins/cache/shotluma/shotluma-design/0.2.0` | ✔ |
-| `claude mcp list`: `plugin:shotluma-design:shotluma-design … @0.2.0 serve – ✔ Connected` | ✔ |
+| `claude plugin install shotluma-design@shotluma` → 0.2.0 in `plugins/cache/shotluma/shotluma-design/0.2.0` | ✔ |
+| `claude mcp list`: `… shotluma-design-mcp@0.2.0 serve – ✔ Connected` | ✔ |
 | Installed `.mcp.json` command: engine reports 0.2.0, self-test renders and exports a PNG | ✔ |
 | 11 tools discovered, no duplicates | ✔ |
 | Create project, import screenshot, device + text layers, render preview, export 1080×1920 PNG | ✔ |
@@ -43,18 +84,17 @@ Nothing was published to npm or GitHub for these tests. npm distribution was reh
 
 | Package layout | Cold npm cache | Warm |
 |---|---|---|
-| 0.2.0 before bundling (~110 runtime packages) | **33 s — timed out** | 2 s |
-| 0.2.0 as released (bundled; 7 runtime packages) | 22 s — connected | 1.8 s |
+| Before bundling (~110 runtime packages) | **33 s — timed out** | 2 s |
+| As released (bundled; 7 runtime packages on Windows) | 22–25 s — connected | 1.8 s |
 
-Cold-start time depends on network speed. On a slow connection the first start can still exceed 30 s; the README and the setup skill cover this (`npx -y shotluma-design-mcp@0.2.0 setup` once, then reconnect). The Codex manifest sets `startup_timeout_sec = 180`.
+Cold-start time depends on network speed. On a slow connection the first start can still exceed Claude Code's 30 s default; the README and the setup skill cover this (`npx -y shotluma-design-mcp@0.2.0 setup` once, then reconnect). The Codex manifest sets `startup_timeout_sec = 180`.
 
-## Not verified here
+## Not verified
 
 | Item | Status / coverage |
 |---|---|
-| Codex client install, update and uninstall | Not run: no Codex CLI on PATH, and the maintainer asked to skip local Codex verification. The Codex manifest, `.mcp.json` and marketplace follow the official format (field names checked against OpenAI's plugin docs and Codex's own bundled plugins) and pass `check:plugin` |
-| Codex on Windows starting `npx` | Unknown whether Codex resolves `npx.cmd` without a shell. Claude Code does (verified). If it fails, the standalone `cmd /c npx …` config in the README is the workaround |
-| Marketplace from GitHub with `#stable` / `--ref stable` | Needs the branch on GitHub. Verified only that Claude Code parses `https://…git#stable` as a branch ref (the clone failed because `stable` does not exist yet) and that plain `owner/repo` clones the public repository |
-| npm publish, trusted publishing, GitHub Release, channel branch update | Workflow written, not executed (needs npm publishing access, repository settings and a pushed tag) |
-| macOS, Linux | CI matrix configured (ubuntu Node 20/22, macOS, Windows), not yet run |
-| `setup` downloading Chromium | Not run on this machine (a Playwright Chromium was already present, and `setup` was not run against the real user folders). The download path is Playwright's own `install chromium` |
+| Update and uninstall in Codex with a real second release | Codex install and use are verified with 0.2.0. Updating needs a newer release; `codex plugin marketplace upgrade` and `codex plugin remove` were not run |
+| Update from GitHub `stable` in Claude Code | Verified with the local rehearsal (A → B), not yet with two published releases |
+| Trusted publishing (OIDC) | 0.2.0 was published by the Release workflow with an `NPM_TOKEN` secret and `--provenance`. Trusted publishing is not configured yet |
+| macOS x64, Linux arm64, manual macOS/Linux use | CI covers Linux x64 and macOS arm64 only |
+| `setup` downloading Chromium | Not run on this machine (Playwright Chromium was already present). CI installs Chromium with Playwright's own `install chromium` |
