@@ -117,6 +117,21 @@ jobs:
           test "$got" = "$VERSION" || { echo "::error::npx $name@$VERSION reported $got"; exit 1; }
           echo "npx $name@$VERSION OK"
 
+      - name: Publish to the official MCP Registry
+        # Metadata only (server.json); the registry verifies npm ownership via package.json "mcpName".
+        env:
+          MCP_PUBLISHER_VERSION: v1.8.1
+        run: |
+          server=$(node -p "require('./server.json').name")
+          if curl -fsS "https://registry.modelcontextprotocol.io/v0.1/servers?search=$server" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const v=process.env.VERSION;const list=(JSON.parse(s).servers||[]).map(e=>(e.server||e).version);process.exit(list.includes(v)?0:1)})"; then
+            echo "$server $VERSION is already in the MCP Registry; skipping."
+            exit 0
+          fi
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher validate
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
+
       - name: Release notes from CHANGELOG
         run: |
           awk -v v="$VERSION" '

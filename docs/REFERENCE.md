@@ -6,25 +6,31 @@ Tools, project format, protection model, privacy, security, CLI and configuratio
 
 | Tool | Purpose |
 |---|---|
-| `create_project` | Create `design.json` + `assets/ previews/ exports/` with one or more canvases of any size; optional per-project brand (object or `brand.json` path). |
-| `open_project` | Load and schema-validate a project; check every asset exists and matches its SHA-256; report recoverability. |
+| `create_project` | Create `design.json` + `assets/ previews/ exports/` with one or more canvases of any size; optional per-project brand (object or `brand.json` path) and visual system. |
+| `list_projects` | Find existing projects (folders with `design.json`) in the allowed directories, newest first, with name, path, page/asset counts and saved visual system. Read-only, no asset validation. |
+| `open_project` | Load and schema-validate a project; check every asset exists and matches its SHA-256; report recoverability and the saved visual system. Read-only. |
+| `delete_project` | Move a project folder to a `.shotluma-trash` folder next to it (recoverable). Requires `confirm` = the exact project name; allowed root folders are never moved. |
 | `import_assets` | Copy files byte-for-byte (PNG, JPEG, WebP, GIF, SVG, TTF/OTF/WOFF/WOFF2) and record id, size, aspect, MIME, SHA-256, purpose (`screenshot`, `logo`, `image`, `background`, `decoration`, `font`) and protection. Never returns image bytes. |
-| `list_layout_styles` | Optional composition starting points and device frames. |
-| `generate_layout` | Pure-geometry layout variants (`centered`, `side`, `split`, `duo`, `multi`, `grid`, `stagger`, `tilted`, `auto`) returned as editable operations; optionally applied to a page. |
-| `apply_operations` | Atomic batch of structured edits: pages, canvas, background, layers (add/update/remove/reorder/group/ungroup), text, frames, asset replacement, brand, protection grants. All-or-nothing. |
-| `inspect_design` | Layer tree with browser-measured bounds, text lines/overflow, font usage, overlaps, screenshot display scale, asset status, issues. |
-| `render_preview` | Same renderer as export. Writes PNGs to `previews/`, returns measurements/font report/issues. Image content only on request (see privacy). |
-| `validate_design` | Errors / warnings / suggestions / info, including pixel-level protected-content verification. |
-| `export_design` | Exact-size PNGs, ZIP, and/or a re-editable project copy, after the integrity gate. Never overwrites unless asked. |
+| `list_visual_styles` | Visual style library (the look): `minimal`, `premium`, `tech`, `playful`, `editorial`, `soft`, `bold`, plus the `auto` / `custom` / `reference` direction entry points and the direction workflow. `detail: "summary"` for a cheap overview. Read-only. |
+| `list_layout_styles` | Optional composition starting points, device frames and screen display modes. |
+| `generate_layout` | Pure-geometry layout variants (`centered`, `side`, `split`, `duo`, `multi`, `grid`, `stagger`, `tilted`, `auto`) returned as editable operations; optionally applied to a page. Colors, fonts and device treatment come from the saved visual system; positions do not depend on it. |
+| `apply_operations` | Atomic batch of structured edits: pages (including direction-preview flags), canvas, background, layers (add/update/remove/reorder/group/ungroup), text, frames, asset replacement, brand, visual system, protection grants. All-or-nothing. |
+| `inspect_design` | **Read** the design as data (no file written): layer tree with browser-measured bounds, text lines/overflow, font usage, overlaps, screenshot display scale and screen display, asset status, issues. `layerIds` returns just those layers with their full stored spec. |
+| `render_preview` | **Look** at the design: same renderer as export. Writes PNGs to `previews/`, returns measurements/font report/issues. `comparisonSheet: true` also writes one side-by-side PNG of the rendered pages for comparing directions. Image content only on request (see privacy). |
+| `validate_design` | **Gate** before export: `exportReady` plus errors / warnings / suggestions / info, including pixel-level protected-content verification and visual-system consistency. |
+| `export_design` | Exact-size PNGs, ZIP, and/or a re-editable project copy, after the integrity gate. Skips direction-preview pages unless named in `pageIds`. Never overwrites unless asked. |
 | `get_server_info` | Running version, supported project schema version, Node/platform, allowed directories, default workspace, browser status; `selfTest: true` runs a minimal render + PNG export in a temp folder. Read-only. |
 
-Also: resource `shotluma://guidelines` (design guide), resource `shotluma://operations` (operation reference), prompt `design_workflow`, and server `instructions` for clients that show them.
+Also: resource `shotluma://guidelines` (design guide), resource `shotluma://visual-styles` (style library as JSON), resource `shotluma://operations` (operation reference), prompt `design_workflow`, and server `instructions` for clients that show them.
 
 ## Recommended workflow
 
 ```
 understand the request → create_project / open_project → import_assets
-→ read brand + asset sizes → compose (generate_layout as a start, or free apply_operations)
+→ visual direction: reuse the saved visualSystem, or (if the user named none) recommend 2–3 from
+  list_visual_styles → optional preview pages + render_preview comparisonSheet → user confirms
+  → set_visual_system
+→ compose (generate_layout as a start, or free apply_operations)
 → render_preview → inspect_design / validate_design → targeted fixes → export_design
 ```
 
@@ -63,7 +69,7 @@ project/
     "layers": [
       { "id": "phone", "type": "device", "frame": "phone", "assetId": "as_ab12cd34",
         "x": 245, "y": 610, "width": 590, "height": 1239.4, "rotation": 0, "opacity": 1,
-        "frameOptions": { "color": "#1B1B1D", "screenCorners": "auto", "buttons": true, "depth": 0 } },
+        "frameOptions": { "color": "#1B1B1D", "screenDisplay": "preserve", "screenCorners": "auto", "buttons": true, "depth": 0 } },
       { "id": "headline", "type": "text", "text": "Every idea,\nin one place.",
         "x": 80, "y": 236, "width": 920, "style": { "fontFamily": "Segoe UI, sans-serif", "fontSize": 96, "fontWeight": 800, "color": "#1A1A1A", "align": "center" } }
     ]
@@ -77,6 +83,41 @@ project/
 - Fills are colors or linear/radial gradients; shadows, strokes, opacity, rotation, background patterns (dots, grid, diagonal, waves).
 - Ids are stable; asset paths are relative, so a project folder can be moved anywhere and reopened.
 - Writes are atomic (temp file + rename). Every batch increments `revision`; `expectedRevision` gives optimistic locking.
+
+## Visual styles and the project visual system
+
+Composition (where things go) and the look (how they feel) are separate. `list_layout_styles` / `generate_layout` handle composition; `list_visual_styles` describes the look.
+
+| Style | 中文 | Typical fit |
+|---|---|---|
+| `minimal` | 极简主义 | Utilities, clean UIs, thumbnail-legible store screenshots |
+| `premium` | 高端质感 | Paid/pro products, finance, wellness, launch heroes |
+| `tech` | 科技未来 | Developer, AI, data, security products |
+| `playful` | 活力创意 | Consumer, social, lifestyle, campaigns |
+| `editorial` | 编辑排版 | Reading, content, education, brand storytelling |
+| `soft` | 柔和自然 | Health, calm, home, food, parenting |
+| `bold` | 大胆视觉 | Launches, sports, promotions, scroll-stopping ads |
+
+Each style gives suitable scenarios, cues in a brief, visual traits, color, typography, composition, background, decoration and device guidance, things to avoid, and parameter ranges (contrast, headline weight/scale/tracking, margins, decoration density, shape vocabulary, preferred screen display, shadow character). They are guidance, not templates: no style fixes a brand palette, a font, a product category or any product's own visual language, and there is no project-wide default style.
+
+Direction entry points besides the library: `auto` (the AI decides and states why), `custom` (the user describes it), `reference` (principles extracted from something the user shares; logos, trademarks and distinctive artwork are never copied).
+
+**Workflow.** If the user named a style or asked to generate directly, the assistant skips the questions. Otherwise it recommends 2–3 directions in plain text and lets the user pick, mix, describe their own, share a reference or delegate. To compare, it builds one cheap preview page per direction (`preview: {direction, label}`), renders them with this engine (`render_preview {comparisonSheet: true}` writes one side-by-side PNG), and waits for the choice. Screenshots are never redrawn by an image generator. Nothing here depends on client-specific UI.
+
+**Saved system.** The decision is stored in `design.json` as `visualSystem` (via `set_visual_system`): direction, base styles, status and the user's confirmation, palette roles, heading/body/accent type, background, decoration, device frame + `screenDisplay`, margins and rules. `open_project`, `inspect_design` and `generate_layout` read it, so later pages, re-edits and series keep the same design language. `validate_design` adds suggestions (`STYLE_FONT_DRIFT`, `STYLE_DEVICE_DRIFT`) when a confirmed system is not followed.
+
+```json
+{ "op": "set_visual_system", "visualSystem": {
+  "direction": "preset", "styles": ["premium", "editorial"], "status": "confirmed",
+  "confirmation": "User: \"2 + 3, darker\"",
+  "palette": { "background": "#111214", "text": "#F3F0EA", "mutedText": "#B8B2A7", "accent": "#C8A46B" },
+  "typography": { "heading": { "fontFamily": "Georgia, serif", "fontWeight": 500, "letterSpacing": -0.02 },
+                  "body": { "fontFamily": "Inter, sans-serif" } },
+  "device": { "frame": "phone", "screenDisplay": "rounded" },
+  "decoration": { "density": "low" }, "rules": ["At most one highlighted word per page"] } }
+```
+
+(The colors above are an example of what an assistant derives for one product, not a preset.)
 
 ## Brand configuration
 
@@ -93,18 +134,21 @@ Optional, per project, never global. Pass an object or a path to a JSON file to 
 
 See [`examples/brand.example.json`](../examples/brand.example.json). Without a brand, nothing is themed: the AI picks palette and type from the request and the screenshots (layout output uses neutral placeholders and says so).
 
-## Device frames and screen corners
+## Device frames and screen display
 
 Frames are **program-drawn** (CSS/SVG). No bitmap device mockups, no brand-specific devices. `none`, `thin`, `phone`, `tablet`, `laptop`, `browser`, `window`; options: body `color`, `bezel`, `cornerRadius`, `screenRadius`, `buttons`, `depth` (3D edge), `chromeColor`, `addressText`, `screenColor`, `shadow`, and an authorized `perspective`.
 
 The **screen always takes the screenshot's own aspect ratio**. Frames never force a ratio and never stretch.
 
-Corners are concentric (body radius = display radius + bezel) and come in two modes:
+Corners are concentric (body radius = display radius + bezel). The user-facing choice is `frameOptions.screenDisplay`:
 
-| `screenCorners` | Result | Screenshot pixels |
-|---|---|---|
-| `auto` / `inset` (default) | Realistically rounded display. The screenshot sits just inside it (inset = r·(1−1/√2)), so its square corners fall within the rounded display. The thin band around it is painted with colors sampled from the screenshot's own edges, so the screen reads edge-to-edge. | **none cut** |
-| `clip` | The screenshot itself is rounded (edge-to-edge marketing look). | corners cut; on protected screenshots capped at 3% of the shorter side unless the user grants `cornerRadius` |
+| `screenDisplay` | 中文 | Result | Screenshot pixels |
+|---|---|---|---|
+| `rectangle` | 原始矩形展示 | Square display filled edge to edge by the screenshot. The body keeps rounded outer corners only as far as the bezel can hide the display's square corners. | **none cut** |
+| `preserve` (default) | 完整保留截图 | Realistically rounded display. The screenshot sits just inside it (inset = r·(1−1/√2)), so its square corners fall within the rounded display. The thin band around it is painted with colors sampled from the screenshot's own edges. | **none cut** |
+| `rounded` | 真实设备圆角展示 | Real device display corners applied to the screenshot itself (phone-class ≈ 13.5% of the short side, tablets ≈ 3%, laptop lids top corners only, browser/window bottom corners), body concentric with it. With a screenshot present the display paints nothing of its own, so the anti-aliased corner blends into the bezel or canvas. | corners cut; on protected screenshots **requires the `cornerRadius` grant**, otherwise capped at 3% of the short side and reported as `ROUNDED_DISPLAY_CAPPED` |
+
+`screenCorners` (`auto` / `inset` / `clip`) is the older low-level knob and still works: `auto`/`inset` = `preserve`; `clip` rounds the screenshot with the frame's concentric radius exactly as in 0.2. `screenDisplay` wins when both are set. `inspect_design` reports the effective `screenDisplay`, the applied corner radius and, when capped, the requested radius.
 
 ## How content protection works
 

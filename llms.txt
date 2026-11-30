@@ -1,0 +1,32 @@
+# ShotLuma Design
+
+> Local MCP design engine for AI assistants: turns app screenshots into App Store images, device mockups, social posts and launch banners. The assistant makes the design decisions; ShotLuma renders them deterministically in a headless browser, verifies that screenshots are never redrawn or covered, and exports exact-size PNG/ZIP plus an editable project. npm package `shotluma-design-mcp`, stdio transport, Node.js ≥ 20.10, no account or API key.
+
+Run it: `npx -y shotluma-design-mcp@0.3.0 serve` (pin an exact version). Claude Code, Codex and ZCode install it as a plugin from this repository's marketplace; other clients add one MCP server entry. Use the plugin or the server entry, not both.
+
+## Install
+
+- [INSTALL.md](https://github.com/Aana11/shotluma-design-mcp/blob/main/INSTALL.md): step-by-step guide for an AI assistant installing ShotLuma (detect client, prerequisites, avoid duplicates, pre-download, Windows, test render, update/uninstall). Ask the user before changing settings or granting folders.
+- [docs/INSTALL-CLIENTS.md](https://github.com/Aana11/shotluma-design-mcp/blob/main/docs/INSTALL-CLIENTS.md): exact config for Claude Code, Codex, ZCode, DeepSeek Harness, Cursor, OpenCode, VS Code / GitHub Copilot and generic MCP clients.
+- [docs/COMPATIBILITY.md](https://github.com/Aana11/shotluma-design-mcp/blob/main/docs/COMPATIBILITY.md): which clients were tested for real, at protocol level, or only against their docs.
+- [docs/TROUBLESHOOTING.md](https://github.com/Aana11/shotluma-design-mcp/blob/main/docs/TROUBLESHOOTING.md): timeouts, `PATH_NOT_ALLOWED`, browser, fonts, duplicate tools.
+
+## Using the tools
+
+- [Design skill (SKILL.md)](https://github.com/Aana11/shotluma-design-mcp/blob/main/plugins/shotluma-design/skills/shotluma-design/SKILL.md): workflow, choosing a visual direction, screen display modes, screenshot protection rules.
+- [docs/REFERENCE.md](https://github.com/Aana11/shotluma-design-mcp/blob/main/docs/REFERENCE.md): all MCP tools, project format, protection model, CLI, configuration, file locations.
+- Resources served by the server: `shotluma://guidelines` (design guide), `shotluma://visual-styles` (style library), `shotluma://operations` (apply_operations reference). Prompt: `design_workflow`.
+
+Workflow: `create_project` / `open_project` (find earlier work with `list_projects`) → `import_assets` → agree a visual direction (`list_visual_styles`; recommend 2–3 unless the user chose) → `apply_operations` `set_visual_system` → `generate_layout` or `apply_operations` → `render_preview` (look) → `inspect_design` (measure; `layerIds` for single layers) → `validate_design` (gate) → `export_design`.
+
+Never ask the server to redraw, recolor, stretch, crop, rotate or cover a screenshot unless the user explicitly asked for that effect. Record it with `set_asset_protection` and the user's words.
+
+## Examples
+
+- [Design gallery](https://github.com/Aana11/shotluma-design-mcp/blob/main/examples/gallery/README.md): eight styles (minimal, dark premium, gradient, editorial, bento, playful, App Store collection, feature launch) with prompts and verification results.
+
+## Optional
+
+- [CHANGELOG.md](https://github.com/Aana11/shotluma-design-mcp/blob/main/CHANGELOG.md)
+- [server.json](https://github.com/Aana11/shotluma-design-mcp/blob/main/server.json): official MCP Registry metadata (`io.github.Aana11/shotluma-design-mcp`)
+- [docs/REGISTRY.md](https://github.com/Aana11/shotluma-design-mcp/blob/main/docs/REGISTRY.md)

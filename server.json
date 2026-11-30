@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Aana11/shotluma-design-mcp",
+  "title": "ShotLuma Design",
+  "description": "Turn screenshots into App Store images and device mockups. Local, editable, no AI redrawing.",
+  "websiteUrl": "https://github.com/Aana11/shotluma-design-mcp#readme",
+  "repository": {
+    "url": "https://github.com/Aana11/shotluma-design-mcp",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/Aana11/shotluma-design-mcp/main/plugins/shotluma-design/assets/logo.png",
+      "mimeType": "image/png"
+    }
+  ],
+  "version": "0.3.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "shotluma-design-mcp",
+      "version": "0.3.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ]
+    }
+  ]
+}
