@@ -79,7 +79,14 @@ jobs:
       - name: Build artifacts
         run: |
           mkdir -p release
-          npm pack --pack-destination release
+          name=$(node -p "require('./package.json').name")
+          if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+            # Already published (e.g. a manual first release): attach the exact npm tarball,
+            # so SHA256SUMS matches what users install, instead of a rebuild.
+            npm pack "$name@$VERSION" --pack-destination release
+          else
+            npm pack --pack-destination release
+          fi
           tarball="release/$(ls release | grep '\.tgz$')"
           node scripts/check-package.mjs --tarball "$tarball"
           (cd plugins && zip -qr "../release/shotluma-design-plugin-${VERSION}.zip" shotluma-design)
