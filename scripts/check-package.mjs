@@ -21,11 +21,15 @@ const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 // npm is a .cmd shim on Windows and needs a shell there; quote arguments ourselves.
 const quote = (arg) => (process.platform === 'win32' && /[\s"&|<>^]/.test(arg) ? `"${arg.replace(/"/g, '\\"')}"` : arg)
+// Under `npm run`, npm exports the parent's config as npm_config_* variables. npm 12
+// treats an inherited npm_config_allow_scripts like the --allow-scripts flag, which a
+// project-scoped install rejects (EALLOWSCRIPTS). The nested npm reads .npmrc itself.
+const childEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_allow[-_]scripts$/i.test(key)))
 const run = (command, argv, options = {}) => {
   const isWin = process.platform === 'win32'
   const result = isWin
-    ? spawnSync([command, ...argv.map(quote)].join(' '), { encoding: 'utf8', shell: true, ...options })
-    : spawnSync(command, argv, { encoding: 'utf8', ...options })
+    ? spawnSync([command, ...argv.map(quote)].join(' '), { encoding: 'utf8', shell: true, env: childEnv, ...options })
+    : spawnSync(command, argv, { encoding: 'utf8', env: childEnv, ...options })
   if (result.status !== 0) throw new Error(`${command} ${argv.join(' ')} failed:\n${result.stderr || result.stdout}`)
   return result.stdout
 }
