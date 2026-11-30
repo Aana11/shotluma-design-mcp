@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -49,8 +50,30 @@ if (tarIndex >= 0) {
   const packed = JSON.parse(run(npm, ['pack', '--json', '--pack-destination', work], { cwd: ROOT }))
   tarball = path.join(work, first(packed).filename)
 }
-const listing = first(JSON.parse(run(npm, ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: ROOT })))
-const files = listing.files.map((file) => file.path.replace(/\\/g, '/'))
+// List the files of the tarball that is actually checked (with --tarball this may be the
+// already-published package; the working tree might not even be built).
+function tarballListing(file) {
+  const tar = zlib.gunzipSync(fs.readFileSync(file))
+  const entries = []
+  let manifest
+  for (let offset = 0; offset + 512 <= tar.length;) {
+    const header = tar.subarray(offset, offset + 512)
+    const name = header.subarray(0, 100).toString('utf8').replace(/\0.*$/s, '')
+    if (!name) break
+    const size = parseInt(header.subarray(124, 136).toString('utf8').replace(/\0.*$/s, '').trim() || '0', 8)
+    const prefix = header.subarray(345, 500).toString('utf8').replace(/\0.*$/s, '')
+    const type = String.fromCharCode(header[156] || 48)
+    const full = (prefix ? `${prefix}/${name}` : name).replace(/^package\//, '')
+    if (type === '0' || type === '\0') {
+      entries.push({ path: full, size })
+      if (full === 'package.json') manifest = JSON.parse(tar.subarray(offset + 512, offset + 512 + size).toString('utf8'))
+    }
+    offset += 512 + Math.ceil(size / 512) * 512
+  }
+  return { name: manifest?.name, version: manifest?.version, size: fs.statSync(file).size, unpackedSize: entries.reduce((sum, e) => sum + e.size, 0), files: entries }
+}
+const listing = tarballListing(tarball)
+const files = listing.files.map((file) => file.path)
 
 // 1. File list
 const required = ['package.json', 'dist/cli.js', 'dist/index.js', 'dist/index.d.ts', 'dist/mcp/server.d.ts', 'dist/THIRD_PARTY_LICENSES.txt', 'README.md', 'LICENSE', 'NOTICE', 'CHANGELOG.md']
