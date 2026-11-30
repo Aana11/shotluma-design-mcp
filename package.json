@@ -15,7 +15,7 @@
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
     "./package.json": "./package.json"
   },
-  "files": ["dist", "README.md", "LICENSE", "NOTICE", "ASSET_LICENSES.md", "docs", "examples/brand.example.json"],
+  "files": ["dist", "README.md", "LICENSE", "NOTICE", "ASSET_LICENSES.md", "docs/*.md", "examples/brand.example.json"],
   "engines": { "node": ">=20.10" },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

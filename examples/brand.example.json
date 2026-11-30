@@ -1,0 +1,17 @@
+{
+  "name": "Example Product",
+  "colors": {
+    "primary": "#2563EB",
+    "background": "#FFFFFF",
+    "text": "#171717"
+  },
+  "fonts": {
+    "heading": "sans-serif",
+    "body": "sans-serif"
+  },
+  "style": {
+    "keywords": ["minimal", "clean"],
+    "logoProtection": true,
+    "screenshotProtection": true
+  }
+}
