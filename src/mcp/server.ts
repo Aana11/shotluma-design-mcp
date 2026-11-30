@@ -1,0 +1,199 @@
+/**
+ * Standard MCP server (stdio) exposing the design engine as ten generic tools,
+ * plus the design guide as a resource and a prompt. No client-specific logic.
+ */
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
+import { ASSET_PURPOSES, DEVICE_FRAMES } from '../engine/schema.js'
+import { DesignError } from '../errors.js'
+import { DESIGN_GUIDELINES, OPERATIONS_REFERENCE, SERVER_INSTRUCTIONS } from '../guidelines/guidelines.js'
+import { LAYOUT_STYLES } from '../layout/layouts.js'
+import { log } from '../log.js'
+import type { DesignService } from '../service/design-service.js'
+import { VERSION } from '../version.js'
+
+type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
+type ToolResult = { content: Content[]; isError?: boolean }
+
+const json = (value: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 1) }] })
+
+async function run(name: string, task: () => Promise<unknown> | unknown): Promise<ToolResult> {
+  const started = Date.now()
+  try {
+    const result = await task()
+    log('debug', `${name} ok`, { ms: Date.now() - started })
+    return json(result)
+  } catch (error) {
+    if (error instanceof DesignError) {
+      log('info', `${name} rejected: ${error.code}`)
+      return { ...json({ ok: false, code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) }), isError: true }
+    }
+    log('error', `${name} failed`, { error: (error as Error).message })
+    return { ...json({ ok: false, code: 'INTERNAL_ERROR', message: (error as Error).message }), isError: true }
+  }
+}
+
+const projectRef = z.string().min(1).describe('Project id returned by create_project/open_project in this session, or the project directory path.')
+const pageSpec = z.object({
+  id: z.string().optional(),
+  name: z.string().optional(),
+  width: z.number().int().describe('Canvas width in px.'),
+  height: z.number().int().describe('Canvas height in px.'),
+  background: z.record(z.string(), z.unknown()).optional().describe('Background object, e.g. {"type":"solid","color":"#ffffff"}.'),
+})
+
+export function createMcpServer(service: DesignService): McpServer {
+  const server = new McpServer(
+    { name: 'shotluma-design-mcp', version: VERSION },
+    { instructions: SERVER_INSTRUCTIONS, capabilities: { logging: {} } },
+  )
+
+  server.registerTool('create_project', {
+    title: 'Create design project',
+    description: 'Create a local design project folder (design.json + assets/ + previews/ + exports/). Give one canvas size (width/height) or several pages. An optional brand configuration (object or path to brand.json) applies to this project only.',
+    inputSchema: {
+      name: z.string().min(1).max(120),
+      directory: z.string().min(1).describe('Project folder to create (inside an allowed directory). Must not already contain design.json.'),
+      width: z.number().int().optional().describe('Canvas width in px for a single initial page.'),
+      height: z.number().int().optional().describe('Canvas height in px for a single initial page.'),
+      pages: z.array(pageSpec).optional().describe('Initial pages (overrides width/height).'),
+      brand: z.union([z.record(z.string(), z.unknown()), z.string()]).optional().describe('Brand object {name, colors, fonts, style, notes} or a path to a brand.json file.'),
+    },
+  }, (args) => run('create_project', () => service.createProject(args)))
+
+  server.registerTool('open_project', {
+    title: 'Open design project',
+    description: 'Open an existing project: validates design.json against the schema, checks every asset file exists and matches its recorded SHA-256, and returns pages, assets and brand.',
+    inputSchema: { project: projectRef },
+  }, (args) => run('open_project', () => service.openProject(args)))
+
+  server.registerTool('import_assets', {
+    title: 'Import local assets',
+    description: 'Copy local files byte-for-byte into the project (no re-encoding) and record id, size, aspect ratio, MIME type and SHA-256. Screenshots and logos are content-protected by default. Image bytes are never returned. Supports PNG, JPEG, WebP, GIF, SVG (scripts/external references rejected) and TTF/OTF/WOFF/WOFF2 fonts (purpose "font").',
+    inputSchema: {
+      project: projectRef,
+      assets: z.array(z.object({
+        path: z.string().min(1).describe('Local file path (inside an allowed directory).'),
+        purpose: z.enum(ASSET_PURPOSES),
+        protect: z.boolean().optional().describe('Override default protection (screenshot/logo: true, others: false).'),
+        name: z.string().max(255).optional(),
+        fontFamily: z.string().max(120).optional().describe('CSS family name to register a font under.'),
+      })).min(1),
+    },
+  }, (args) => run('import_assets', () => service.importAssets(args)))
+
+  server.registerTool('list_layout_styles', {
+    title: 'List layout styles',
+    description: 'List the optional composition starting points, device frames and composition notes. They are suggestions, not templates: apply_operations can build any layout.',
+    inputSchema: {},
+  }, () => run('list_layout_styles', () => service.listLayoutStyles()))
+
+  server.registerTool('generate_layout', {
+    title: 'Generate layout variants',
+    description: 'Compute one or more editable layout variants (operations for apply_operations) for a canvas and a set of screenshots. Pure geometry: no remote model, no pixel generation. Placements keep protected screenshots fully visible, upright and unobstructed unless the user granted otherwise. Optionally apply a variant directly to a page.',
+    inputSchema: {
+      project: projectRef.optional().describe('Project whose assets/brand to use (required to resolve asset ids).'),
+      pageId: z.string().optional().describe('Target page; its canvas size is used when width/height are omitted.'),
+      width: z.number().int().optional(),
+      height: z.number().int().optional(),
+      assetIds: z.array(z.string()).min(1).describe('Screenshot asset ids, in reading order.'),
+      logoAssetId: z.string().optional(),
+      style: z.enum(['auto', ...Object.keys(LAYOUT_STYLES)] as [string, ...string[]]).optional().describe('Layout style, or "auto".'),
+      variants: z.number().int().min(1).max(6).optional().describe('Number of variants (default 2).'),
+      margin: z.number().min(0).optional().describe('Safe margin in px (default 6% of the shorter side).'),
+      textArea: z.enum(['auto', 'top', 'bottom', 'left', 'right', 'none']).optional(),
+      text: z.object({ headline: z.string().optional(), subheadline: z.string().optional() }).optional().describe('Copy to place; placeholders otherwise.'),
+      frame: z.enum(['auto', ...DEVICE_FRAMES]).optional().describe('Device frame (default: chosen per screenshot aspect).'),
+      frameColor: z.string().optional(),
+      brand: z.union([z.record(z.string(), z.unknown()), z.string()]).optional().describe('Override the project brand for this call.'),
+      apply: z.object({ variant: z.number().int().min(1), mode: z.enum(['replace', 'append']) }).optional().describe('Apply this variant to pageId (replace clears the page first).'),
+    },
+  }, (args) => run('generate_layout', () => service.generateLayout(args as Parameters<DesignService['generateLayout']>[0])))
+
+  server.registerTool('apply_operations', {
+    title: 'Apply design operations',
+    description: `Apply a batch of structured operations atomically: everything is validated (schema, references, content protection) before anything is saved; on any error nothing changes. No scripts or code are executed.\n\n${OPERATIONS_REFERENCE}`,
+    inputSchema: {
+      project: projectRef,
+      operations: z.array(z.object({ op: z.string() }).passthrough()).min(1).describe('Ordered operations; see the tool description for every op and layer field.'),
+      expectedRevision: z.number().int().optional().describe('Fail if the project revision differs (optimistic locking).'),
+    },
+  }, (args) => run('apply_operations', () => service.applyOperations(args)))
+
+  server.registerTool('inspect_design', {
+    title: 'Inspect design',
+    description: 'Read the current design: canvas, layer tree in paint order, real (browser-measured) bounds, text line counts and overflow, font usage, overlaps, screenshot display scale and asset status, plus validation issues. Measures with a layout render that never includes protected pixels.',
+    inputSchema: {
+      project: projectRef,
+      pageId: z.string().optional().describe('One page; default all pages.'),
+      measure: z.boolean().optional().describe('Measure in the renderer (default true). false = geometric estimates only.'),
+    },
+  }, (args) => run('inspect_design', () => service.inspectDesign(args)))
+
+  server.registerTool('render_preview', {
+    title: 'Render preview',
+    description: 'Render pages with the same local renderer used for export, save the PNGs to the project previews/ folder and return their paths, measurements, font report and validation issues. By default NO image content is returned. returnImage "layout" returns a preview with protected screenshots/logos replaced by placeholders. returnImage "full" returns the complete image and requires userConsent quoting the user, because a local MCP server does not mean the client or its model is local: returned images may be uploaded to a remote model.',
+    inputSchema: {
+      project: projectRef,
+      pageIds: z.array(z.string()).optional(),
+      mode: z.enum(['full', 'layout']).optional().describe('What the saved preview file shows (default full).'),
+      returnImage: z.enum(['none', 'layout', 'full']).optional().describe('Image content returned to the client (default none).'),
+      userConsent: z.string().optional().describe('Required for returnImage "full": the user\'s explicit permission in their words.'),
+    },
+  }, async (args) => {
+    let images: Awaited<ReturnType<DesignService['renderPreview']>>['images'] = []
+    const result = await run('render_preview', async () => {
+      const output = await service.renderPreview(args)
+      images = output.images
+      return output.result
+    })
+    if (result.isError) return result
+    for (const image of images) {
+      result.content.push({ type: 'text', text: `Preview image (${image.kind}) for page ${image.pageId}:` })
+      result.content.push({ type: 'image', data: image.data, mimeType: image.mimeType })
+    }
+    return result
+  })
+
+  server.registerTool('validate_design', {
+    title: 'Validate design',
+    description: 'Quality gate: schema and references, asset existence and SHA-256 integrity, protected content (stretch, crop, rotation, occlusion, opacity — including a pixel comparison against an isolated reference render), text clipping/overflow/overlap, font availability, empty zones and contrast. Issues are graded error (blocks export) / warning / suggestion / info. Intentional decorative bleed is not an error.',
+    inputSchema: {
+      project: projectRef,
+      pageIds: z.array(z.string()).optional(),
+      pixelCheck: z.boolean().optional().describe('Run the protected-pixel comparison (default true).'),
+    },
+  }, (args) => run('validate_design', () => service.validateDesign(args)))
+
+  server.registerTool('export_design', {
+    title: 'Export design',
+    description: 'Export pages as exact-size PNGs, a ZIP of them, and/or a re-editable project copy. Runs the integrity gate (asset hashes, protected-pixel fidelity) first and refuses on errors. Writes to a new timestamped folder under exports/ unless outputDir is given; never overwrites files unless overwrite is true (only when the user asked).',
+    inputSchema: {
+      project: projectRef,
+      pageIds: z.array(z.string()).optional().describe('Pages to export (default all).'),
+      formats: z.array(z.enum(['png', 'zip', 'project'])).optional().describe('Default ["png"].'),
+      outputDir: z.string().optional().describe('Output folder (inside an allowed directory).'),
+      overwrite: z.boolean().optional(),
+      verifyFidelity: z.boolean().optional().describe('Pixel-verify protected layers (default true).'),
+      zipName: z.string().max(80).optional(),
+    },
+  }, (args) => run('export_design', () => service.exportDesign(args)))
+
+  server.registerResource('guidelines', 'shotluma://guidelines', { title: 'Design guide', description: 'Composition, copy, typography, series consistency and protection rules.', mimeType: 'text/markdown' },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: DESIGN_GUIDELINES }] }))
+  server.registerResource('operations', 'shotluma://operations', { title: 'Operation reference', description: 'Every apply_operations op and layer field.', mimeType: 'text/markdown' },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: OPERATIONS_REFERENCE }] }))
+
+  server.registerPrompt('design_workflow', {
+    title: 'Design workflow',
+    description: 'Guide an assistant through a complete design → preview → fix → export loop.',
+    argsSchema: { request: z.string().describe('What to design (sizes, assets folder, tone, language).') },
+  }, ({ request }) => ({
+    messages: [{
+      role: 'user',
+      content: { type: 'text', text: `${DESIGN_GUIDELINES}\n\n---\nTask: ${request}\n\nUse the shotluma-design tools: create_project, import_assets, generate_layout or free apply_operations, render_preview, inspect_design/validate_design, targeted fixes, export_design. Keep screenshots unaltered.` },
+    }],
+  }))
+
+  return server
+}
