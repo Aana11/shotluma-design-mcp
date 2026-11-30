@@ -115,7 +115,7 @@ const FONT_PROBE = ['Arial', 'Helvetica', 'Segoe UI', 'Microsoft YaHei', 'PingFa
  * falls back, and validate_design reports fallbacks per text layer.
  */
 export async function fontReport(config: ServerConfig): Promise<{ available: string[]; missing: string[]; cjkAvailable: boolean }> {
-  const { Renderer } = await import('./renderer/renderer.js')
+  const { Renderer, LOCALIZED_FAMILIES } = await import('./renderer/renderer.js')
   const renderer = new Renderer(config)
   try {
     const page = {
@@ -134,7 +134,8 @@ export async function fontReport(config: ServerConfig): Promise<{ available: str
       const family = FONT_PROBE[index]!
       if (font.status === 'ok' || font.status === 'partial-fallback') available.push(family)
       else missing.push(family)
-      if (font.used.some((used) => /yahei|pingfang|hiragino|noto sans cjk|yu gothic|source han|wenquanyi|simsun|simhei|ms gothic|meiryo/i.test(used.family))) cjkAvailable = true
+      const names = (used: { family: string; postScriptName?: string }) => [used.family, LOCALIZED_FAMILIES[used.family] ?? '', used.postScriptName ?? ''].join(' ')
+      if (font.used.some((used) => /yahei|jhenghei|pingfang|hiragino|heiti|songti|noto ?sans ?cjk|yu ?gothic|source ?han|wenquanyi|simsun|simhei|ms ?gothic|meiryo|malgun|sd ?gothic/i.test(names(used)))) cjkAvailable = true
     })
     return { available, missing, cjkAvailable }
   } finally {

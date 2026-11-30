@@ -13,6 +13,14 @@ describe('font name matching across platforms', () => {
     expect(fontNameMatches('Arial-BoldItalicMT'.replace('MT', ''), 'Arial')).toBe(true)
   })
 
+  it('accepts localized family names reported by macOS/Windows (seen on macOS CI)', () => {
+    expect(fontNameMatches('蘋方-簡', 'PingFang SC')).toBe(true)
+    expect(fontNameMatches('苹方-简', 'PingFang SC')).toBe(true)
+    expect(fontNameMatches('蘋方-簡', 'PingFang TC')).toBe(false)
+    expect(fontNameMatches('ヒラギノ角ゴシック', 'Hiragino Sans')).toBe(true)
+    expect(fontNameMatches('微软雅黑', 'Microsoft YaHei')).toBe(true)
+  })
+
   it('rejects different families that share a prefix', () => {
     expect(fontNameMatches('ArialRoundedMTBold', 'Arial')).toBe(false)
     expect(fontNameMatches('Helvetica Neue', 'Helvetica')).toBe(true) // space-separated variant, as before
