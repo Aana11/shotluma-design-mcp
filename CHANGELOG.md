@@ -14,7 +14,7 @@ Planned as 0.4.0 "Art Direction & Local Studio". Not released; see [docs/ACCEPTA
 - Render primitives (project schema v2): path layers, conic gradients, film grain, extra shadows, blend modes, blur, gradient alpha masks, frosted glass, gradient and vertical text.
 - Screen display decision and transparency: `set_screen_display` at project/page/layer level (layer > page > project > safe default `preserve`) with source and reason; `screenPresentation` in inspect, preview, validate and export results; `screenDisplayNotice` when the drawn result differs from the request; `shotluma-export-report.json` with every export; `preview_screen_display` (zoomed real-render comparison and corner-content analysis).
 - Version history (`manage_history`: list, undo, redo, restore; append-only), cross-process project lock, collaboration state with persisted user feedback and a manual "continue" hand-off (`get_studio_feedback`, `resolve_studio_feedback`).
-- ShotLuma Studio: optional local web workbench (`studio` CLI command, `open_studio`, `get_studio_state`, `close_studio`) — see [docs/STUDIO.md](docs/STUDIO.md).
+- ShotLuma Studio: optional local web workbench (`studio` CLI command, `open_studio`, `get_studio_state`, `close_studio`) in English and Simplified Chinese (follows the browser language, 中文/EN switch) — see [docs/STUDIO.md](docs/STUDIO.md).
 - Docs: `docs/ART-DIRECTION.md`, `docs/STUDIO.md`, `docs/PRIVACY.md`, `docs/ACCEPTANCE-0.4.md`; acceptance run `examples/acceptance/`.
 
 ### Changed

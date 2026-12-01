@@ -8,6 +8,10 @@ An optional local web workbench in the same npm package. It is for looking, comp
 - **From a terminal:** `npx shotluma-design-mcp studio <project folder>` (add `--no-open` to only print the link). Ctrl+C stops it.
 - Studio runs inside that process only while it runs. `close_studio` or ending the assistant session stops it. There is no background service.
 
+## Language
+
+Studio is available in English and Simplified Chinese (简体中文). It follows the browser language and has a 中文 / EN switch in the top bar; the choice is remembered in that browser. Screenshot status, mismatch notices, display comparisons and common validation messages are shown in the chosen language.
+
 ## What you can do
 
 | Area | What |
