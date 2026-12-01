@@ -27,7 +27,11 @@ import { compose, type ComposeText } from '../art/composer.js'
 import { platformFonts } from '../art/fonts.js'
 import { derivePalette, productColors } from '../art/palette.js'
 import { readVerifiedAsset } from '../renderer/renderer.js'
-import type { ArtCombo } from '../engine/schema.js'
+import type { ArtCombo, CandidateMeta } from '../engine/schema.js'
+import { withProjectLock } from '../project/lock.js'
+import { readIndex, readSnapshot, recordRevision, restoredProject, setRedo, stateOf, type Actor } from '../project/history.js'
+import { continuePhrase, newFeedback, readCollab, writeCollab, type FeedbackItem } from '../collab/collab.js'
+import { assertConsistent } from '../engine/operations.js'
 import { checkFidelity, type FidelityReport } from '../validation/fidelity.js'
 import { checkAssetFiles, integrityIssues, referencedAssetIds, validatePage, type Issue } from '../validation/validate.js'
 
@@ -48,6 +52,8 @@ export class DesignService {
   readonly renderer: Renderer
   private readonly registry = new Map<string, string>()
   private readonly locks = new Map<string, Promise<unknown>>()
+  /** Shown in lock files and history ("mcp" or "studio"). */
+  owner = 'mcp'
 
   constructor(readonly config: ServerConfig) {
     this.guard = new PathGuard(config.allowedRoots)
@@ -70,15 +76,15 @@ export class DesignService {
     return path.basename(dir) === DESIGN_FILE ? path.dirname(dir) : dir
   }
 
-  /** Serializes load-modify-save cycles per project. */
-  private async withLock<T>(dir: string, task: () => Promise<T>): Promise<T> {
+  /** Serializes load-modify-save cycles per project: in this process (queue) and across processes (lock file). */
+  async withLock<T>(dir: string, task: () => Promise<T>): Promise<T> {
     const previous = this.locks.get(dir) ?? Promise.resolve()
-    const run = previous.catch(() => undefined).then(task)
+    const run = previous.catch(() => undefined).then(() => withProjectLock(dir, `shotluma-design-mcp ${this.owner}`, task))
     this.locks.set(dir, run.catch(() => undefined))
     return run
   }
 
-  private async load(ref: string) {
+  async load(ref: string) {
     const dir = this.resolveProjectDir(ref)
     const loaded = await loadProject(dir, this.config.limits)
     this.registry.set(loaded.project.id, dir)
@@ -297,11 +303,13 @@ export class DesignService {
     const dir = this.resolveProjectDir(input.project)
     return this.withLock(dir, async () => {
       const { project } = await this.load(dir)
+      const before = structuredClone(project)
       const reports = await importAssets(dir, project, input.assets, this.guard, this.config.limits)
       project.revision += 1
       project.updatedAt = new Date().toISOString()
       project.audit.push({ at: project.updatedAt, action: 'import_assets', detail: reports.map((report) => `${report.asset.id}${report.deduplicated ? ' (existing)' : ''}`).join(', ') })
       await saveProject(dir, project)
+      await recordRevision(dir, before, project, { actor: 'ai', summary: `Imported ${reports.length} asset(s)` })
       return {
         projectId: project.id,
         revision: project.revision,
@@ -488,6 +496,237 @@ export class DesignService {
   }
 
   // ---------------------------------------------------------------------------
+  // 4d. candidates, history, Studio feedback
+  // ---------------------------------------------------------------------------
+
+  private candidatesOf(project: Project) {
+    return project.pages.filter((page) => page.preview?.candidate).map((page) => ({ page, meta: page.preview!.candidate! }))
+  }
+
+  async manageCandidates(input: {
+    project: string
+    action: 'list' | 'select' | 'reject' | 'promote' | 'remove' | 'mix'
+    pageId?: string
+    round?: string
+    note?: string
+    by?: 'user' | 'ai'
+    replaceSource?: boolean
+    status?: 'proposed' | 'rejected' | 'selected'
+    mix?: { from: string[]; composition?: string; artDirection?: string; presentation?: string; secondaryArtDirection?: string }
+    expectedRevision?: number
+  }) {
+    const dir = this.resolveProjectDir(input.project)
+    const { project } = await this.load(dir)
+    const all = this.candidatesOf(project)
+    const find = (pageId?: string) => {
+      const hit = all.find((item) => item.page.id === pageId)
+      if (!hit) throw new DesignError('PAGE_NOT_FOUND', `${pageId ?? '(none)'} is not a candidate page. Candidates: ${all.map((item) => item.page.id).join(', ') || 'none'}.`)
+      return hit
+    }
+    const by = input.by ?? 'ai'
+    const actor: Actor = by === 'user' ? 'user' : 'ai'
+    const rev = input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}
+    const withMeta = (pageId: string, preview: NonNullable<PageT['preview']>, meta: Partial<CandidateMeta>) => ({ op: 'update_page', pageId, preview: { ...preview, candidate: { ...preview.candidate!, ...meta } } })
+    switch (input.action) {
+      case 'list': {
+        const rounds = new Map<string, unknown[]>()
+        for (const { page, meta } of all) {
+          const list = rounds.get(meta.round) ?? []
+          list.push({ pageId: page.id, label: page.preview?.label, status: meta.status, combo: meta.combo, rationale: meta.rationale, degraded: meta.degraded, sourcePageId: meta.sourcePageId, createdBy: meta.createdBy, createdAt: meta.createdAt })
+          rounds.set(meta.round, list)
+        }
+        return { projectId: project.id, revision: project.revision, rounds: [...rounds.entries()].map(([round, candidates]) => ({ round, candidates })), art: project.visualSystem?.art ?? null }
+      }
+      case 'select': {
+        const chosen = find(input.pageId)
+        const operations: Record<string, unknown>[] = all.filter((item) => item.meta.round === chosen.meta.round).map((item) =>
+          withMeta(item.page.id, item.page.preview!, { status: item.page.id === chosen.page.id ? 'selected' : item.meta.status === 'selected' ? 'proposed' : item.meta.status }))
+        const combo = chosen.meta.combo
+        const art = { artDirection: combo.artDirection, composition: combo.composition, presentation: combo.presentation, ...(combo.secondaryArtDirection ? { secondaryArtDirection: combo.secondaryArtDirection } : {}), ...(input.note ? { notes: input.note.slice(0, 600) } : {}) }
+        operations.push(project.visualSystem
+          ? { op: 'set_visual_system', patch: { art, ...(combo.visualStyles.length > 0 ? { styles: combo.visualStyles } : {}), ...(by === 'user' ? { status: 'confirmed', confirmation: (input.note ?? `Chose ${chosen.page.preview?.label ?? chosen.page.id} in Studio`).slice(0, 500) } : {}) } }
+          : { op: 'set_visual_system', visualSystem: { direction: 'auto', styles: combo.visualStyles, status: by === 'user' ? 'confirmed' : 'proposed', ...(by === 'user' ? { confirmation: (input.note ?? 'Chosen in Studio').slice(0, 500) } : {}), art } })
+        const applied = await this.applyOperations({ project: dir, operations, actor, summary: `Selected candidate ${chosen.page.preview?.label ?? chosen.page.id}`, ...rev })
+        await this.addFeedback({ project: dir, author: by, kind: 'select', text: input.note ?? `Selected ${chosen.page.preview?.label ?? chosen.page.id}`, pageId: chosen.page.id, round: chosen.meta.round, status: by === 'ai' ? 'resolved' : 'open' })
+        return { ok: true, revision: applied.revision, selected: chosen.page.id, art, next: 'Promote it (manage_candidates promote, replaceSource true to take the source page\'s place) and build the other pages with compose_series; the combination is saved in visualSystem.art.' }
+      }
+      case 'reject': {
+        const item = find(input.pageId)
+        const applied = await this.applyOperations({ project: dir, operations: [withMeta(item.page.id, item.page.preview!, { status: 'rejected' })], actor, summary: `Rejected candidate ${item.page.preview?.label ?? item.page.id}`, ...rev })
+        if (by === 'user') await this.addFeedback({ project: dir, author: 'user', kind: 'reject', text: input.note ?? `Rejected ${item.page.preview?.label ?? item.page.id}`, pageId: item.page.id, round: item.meta.round })
+        return { ok: true, revision: applied.revision }
+      }
+      case 'promote': {
+        const item = find(input.pageId)
+        const source = item.meta.sourcePageId ? project.pages.find((page) => page.id === item.meta.sourcePageId) : undefined
+        const operations: Record<string, unknown>[] = [{ op: 'update_page', pageId: item.page.id, preview: null, name: source && input.replaceSource ? source.name : item.page.name.replace(/^Candidate [A-Z] — /, '') }]
+        if (source && input.replaceSource) {
+          operations.push({ op: 'move_page', pageId: item.page.id, index: project.pages.indexOf(source) }, { op: 'remove_page', pageId: source.id })
+        }
+        const applied = await this.applyOperations({ project: dir, operations, actor, summary: `Promoted candidate ${item.page.preview?.label ?? item.page.id}${source && input.replaceSource ? ` in place of ${source.name}` : ''}`, ...rev })
+        return { ok: true, revision: applied.revision, pageId: item.page.id, ...(source && input.replaceSource ? { replaced: source.id } : {}) }
+      }
+      case 'remove': {
+        const targets = all.filter((item) => (!input.round || item.meta.round === input.round) && (!input.status || item.meta.status === input.status) && (!input.pageId || item.page.id === input.pageId))
+        if (targets.length === 0) return { ok: true, removed: [] }
+        const applied = await this.applyOperations({ project: dir, operations: targets.map((item) => ({ op: 'remove_page', pageId: item.page.id })), actor, summary: `Removed ${targets.length} candidate page(s)`, ...rev })
+        return { ok: true, revision: applied.revision, removed: targets.map((item) => item.page.id) }
+      }
+      case 'mix': {
+        const from = (input.mix?.from ?? []).map((id) => find(id))
+        if (from.length < 1) throw new DesignError('INVALID_INPUT', 'mix.from lists the candidate pages to combine.')
+        const pick = (key: 'composition' | 'artDirection' | 'presentation', value?: string) => {
+          if (!value) return from[0]!.meta.combo[key]
+          const source = from.find((item) => item.page.id === value)
+          return (source ? source.meta.combo[key] : value) as never
+        }
+        const secondary = input.mix?.secondaryArtDirection
+        const combo = {
+          composition: pick('composition', input.mix?.composition),
+          artDirection: pick('artDirection', input.mix?.artDirection),
+          presentation: pick('presentation', input.mix?.presentation),
+          ...(secondary ? { secondaryArtDirection: (from.find((item) => item.page.id === secondary)?.meta.combo.artDirection ?? secondary) as never } : {}),
+          visualStyles: from[0]!.meta.combo.visualStyles,
+        }
+        const base = from[0]!
+        const sourcePage = base.meta.sourcePageId && project.pages.some((page) => page.id === base.meta.sourcePageId) ? base.meta.sourcePageId : base.page.id
+        const result = await this.generateCandidates({ project: dir, pageId: sourcePage, combos: [combo as ComboInput], createdBy: by === 'user' ? 'studio' : 'ai', ...(input.note ? { rationales: [input.note] } : {}), ...rev })
+        if (by === 'user') await this.addFeedback({ project: dir, author: 'user', kind: 'mix', text: input.note ?? `Mixed ${from.map((item) => item.page.preview?.label ?? item.page.id).join(' + ')}`, candidateIds: from.map((item) => item.page.id), payload: { combo }, status: 'open' })
+        return result
+      }
+    }
+  }
+
+  async manageHistory(input: { project: string; action: 'list' | 'undo' | 'redo' | 'restore'; revision?: number; expectedRevision?: number; actor?: Actor; limit?: number }) {
+    const dir = this.resolveProjectDir(input.project)
+    if (input.action === 'list') {
+      const { project } = await this.load(dir)
+      const index = await readIndex(dir)
+      const state = stateOf(index, project.revision)
+      const canUndo = index.entries.find((entry) => entry.revision === state)?.parent !== undefined
+      return {
+        projectId: project.id,
+        revision: project.revision,
+        canUndo,
+        canRedo: index.redo.length > 0,
+        entries: [...index.entries].reverse().slice(0, Math.max(1, Math.min(input.limit ?? 50, 200))),
+        note: 'undo/redo/restore never delete history: they save an earlier state as a new revision. Asset permissions are not rolled back.',
+      }
+    }
+    return this.withLock(dir, async () => {
+      const { project } = await this.load(dir)
+      if (input.expectedRevision !== undefined && input.expectedRevision !== project.revision) {
+        throw new DesignError('REVISION_CONFLICT', `Project is at revision ${project.revision}, expected ${input.expectedRevision}.`, { currentRevision: project.revision })
+      }
+      const index = await readIndex(dir)
+      const state = stateOf(index, project.revision)
+      let target: number
+      let redo = [...index.redo]
+      if (input.action === 'undo') {
+        const parent = index.entries.find((entry) => entry.revision === state)?.parent
+        if (parent === undefined) throw new DesignError('NOTHING_TO_UNDO', 'There is no earlier recorded state to go back to.')
+        target = stateOf(index, parent)
+        redo.push(state)
+      } else if (input.action === 'redo') {
+        const next = redo.pop()
+        if (next === undefined) throw new DesignError('NOTHING_TO_REDO', 'Nothing was undone since the last change.')
+        target = next
+      } else {
+        if (input.revision === undefined) throw new DesignError('INVALID_INPUT', 'restore needs revision.')
+        target = input.revision
+        redo = []
+      }
+      const snapshot = await readSnapshot(dir, target)
+      const restored = restoredProject(project, snapshot, `${input.action} → content of revision ${target}`)
+      try {
+        assertConsistent(restored, this.config.limits)
+      } catch (error) {
+        if (error instanceof DesignError && error.code === 'PROTECTION_VIOLATION') {
+          throw new DesignError('PROTECTION_VIOLATION', `Revision ${target} used an effect the current permissions no longer allow (permissions are not rolled back): ${error.message}`, error.details)
+        }
+        throw error
+      }
+      await saveProject(dir, restored)
+      await recordRevision(dir, project, restored, { actor: input.actor ?? 'ai', kind: input.action as 'undo' | 'redo' | 'restore', summary: `${input.action === 'restore' ? 'Restored' : input.action === 'undo' ? 'Undo:' : 'Redo:'} revision ${target}`, restoredFrom: target, keepRedo: true })
+      await setRedo(dir, redo)
+      return { ok: true, revision: restored.revision, restoredFrom: target, canRedo: redo.length > 0 }
+    })
+  }
+
+  /** A stored revision of the project (read-only), e.g. to preview it in Studio. */
+  async readRevision(input: { project: string; revision: number }) {
+    const dir = this.resolveProjectDir(input.project)
+    return { dir, project: await readSnapshot(dir, input.revision) }
+  }
+
+  async addFeedback(input: { project: string; author: 'user' | 'ai'; kind: FeedbackItem['kind']; text: string; pageId?: string; round?: string; candidateIds?: string[]; payload?: Record<string, unknown>; status?: FeedbackItem['status'] }) {
+    const dir = this.resolveProjectDir(input.project)
+    return this.withLock(dir, async () => {
+      const { project } = await this.load(dir)
+      const state = await readCollab(dir)
+      const { project: _p, ...fields } = input
+      const item = newFeedback({ ...fields, designRevision: project.revision })
+      state.feedback.push(item)
+      await writeCollab(dir, state)
+      return { item, collabRevision: state.revision }
+    })
+  }
+
+  /** "Continue with AI": marks the user's open items as handed off and returns the phrase to paste. */
+  async handOffToAi(input: { project: string; note?: string }) {
+    const dir = this.resolveProjectDir(input.project)
+    return this.withLock(dir, async () => {
+      const { project } = await this.load(dir)
+      const state = await readCollab(dir)
+      let count = 0
+      for (const item of state.feedback) if (item.author === 'user' && item.status === 'open' && !item.handedOff) { item.handedOff = true; count += 1 }
+      state.feedback.push(newFeedback({ author: 'user', kind: 'continue', text: input.note?.trim() || 'Continue with my feedback.', handedOff: true, designRevision: project.revision }))
+      await writeCollab(dir, state)
+      return { handedOff: count + 1, collabRevision: state.revision, phrase: continuePhrase(project.name, dir) }
+    })
+  }
+
+  async getStudioFeedback(input: { project: string; status?: 'open' | 'all'; since?: number; waitSeconds?: number }) {
+    const dir = this.resolveProjectDir(input.project)
+    const deadline = Date.now() + Math.max(0, Math.min(input.waitSeconds ?? 0, 55)) * 1000
+    let state = await readCollab(dir)
+    while (Date.now() < deadline && (input.since === undefined ? !state.feedback.some((item) => item.status === 'open' && item.author === 'user') : state.revision <= input.since)) {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      state = await readCollab(dir)
+    }
+    const { project } = await this.load(dir)
+    const items = state.feedback.filter((item) => (input.status === 'all' ? true : item.status === 'open' && item.author === 'user'))
+    const selected = this.candidatesOf(project).filter((item) => item.meta.status === 'selected').map((item) => ({ pageId: item.page.id, label: item.page.preview?.label, round: item.meta.round, combo: item.meta.combo }))
+    return {
+      projectId: project.id,
+      designRevision: project.revision,
+      collabRevision: state.revision,
+      open: state.feedback.filter((item) => item.status === 'open' && item.author === 'user').length,
+      handedOff: state.feedback.some((item) => item.status === 'open' && item.handedOff),
+      items,
+      selectedCandidates: selected,
+      art: project.visualSystem?.art ?? null,
+      howTo: 'Act on each open item (they reference pages, candidates and the design revision they were written against), then resolve_studio_feedback with a short note for each. A "continue" item means the user handed off and expects you to proceed. Pass since=collabRevision (and waitSeconds) to wait for the next change.',
+    }
+  }
+
+  async resolveStudioFeedback(input: { project: string; items: { id: string; status: 'acknowledged' | 'resolved'; note?: string }[]; by?: 'user' | 'ai' }) {
+    const dir = this.resolveProjectDir(input.project)
+    return this.withLock(dir, async () => {
+      const state = await readCollab(dir)
+      const missing: string[] = []
+      for (const change of input.items) {
+        const item = state.feedback.find((candidate) => candidate.id === change.id)
+        if (!item) { missing.push(change.id); continue }
+        item.status = change.status
+        item.resolution = { at: new Date().toISOString(), by: input.by ?? 'ai', ...(change.note ? { note: change.note.slice(0, 1000) } : {}) }
+      }
+      await writeCollab(dir, state)
+      return { ok: missing.length === 0, collabRevision: state.revision, ...(missing.length > 0 ? { missing } : {}) }
+    })
+  }
+
+  // ---------------------------------------------------------------------------
   // 5. generate_layout
   // ---------------------------------------------------------------------------
 
@@ -569,15 +808,16 @@ export class DesignService {
   // 6. apply_operations
   // ---------------------------------------------------------------------------
 
-  async applyOperations(input: { project: string; operations: unknown[]; expectedRevision?: number }) {
+  async applyOperations(input: { project: string; operations: unknown[]; expectedRevision?: number; actor?: Actor; summary?: string }) {
     const dir = this.resolveProjectDir(input.project)
     return this.withLock(dir, async () => {
       const { project } = await this.load(dir)
       if (input.expectedRevision !== undefined && input.expectedRevision !== project.revision) {
-        throw new DesignError('REVISION_CONFLICT', `Project is at revision ${project.revision}, expected ${input.expectedRevision}. Re-read it with inspect_design.`)
+        throw new DesignError('REVISION_CONFLICT', `Project is at revision ${project.revision}, expected ${input.expectedRevision}. Someone else (the user in Studio, or the assistant) saved a change; re-read it with inspect_design and apply your change again.`, { currentRevision: project.revision })
       }
       const result = applyOperations(project, input.operations, this.config.limits)
       await saveProject(dir, result.project)
+      await recordRevision(dir, project, result.project, { actor: input.actor ?? 'ai', summary: input.summary ?? result.results.map((item) => item.summary).slice(0, 4).join(' ') + (result.results.length > 4 ? ` (+${result.results.length - 4} more)` : '') })
       const lookup = assetLookup(result.project)
       const changed = result.project.pages.filter((page) => result.changedPages.includes(page.id))
       return {

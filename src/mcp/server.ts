@@ -178,6 +178,65 @@ export function createMcpServer(service: DesignService): McpServer {
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   }, (args) => run('compose_series', () => service.composeSeries(args)))
 
+  server.registerTool('manage_candidates', {
+    title: 'Manage art-direction candidates',
+    description: 'Candidates are pages made by generate_candidates. list: rounds with status, combination, rationale and degraded notes. select: record the chosen one (others stay for reference), save its combination to visualSystem.art (confirmed when by "user") — use it after the user chose, quoting them in note. reject. promote: turn a candidate into a normal exportable page (replaceSource true takes the source page\'s place). mix: build a new candidate combining dimensions of existing ones, e.g. {from:[A,B], composition:A, artDirection:B} or secondaryArtDirection:B for B\'s light/material. remove: delete candidate pages (by round/status/pageId). Selections persist in the project, so later calls and other clients see them.',
+    inputSchema: {
+      project: projectRef,
+      action: z.enum(['list', 'select', 'reject', 'promote', 'remove', 'mix']),
+      pageId: z.string().optional(),
+      round: z.string().optional(),
+      status: z.enum(['proposed', 'rejected', 'selected']).optional().describe('remove: only candidates with this status.'),
+      note: z.string().max(600).optional().describe('The user\'s words or your reason.'),
+      by: z.enum(['user', 'ai']).optional().describe('"user" when this records the user\'s own choice (default ai).'),
+      replaceSource: z.boolean().optional(),
+      mix: z.object({
+        from: z.array(z.string()).min(1).max(4).describe('Candidate page ids to combine.'),
+        composition: z.string().optional().describe('Candidate page id (take its composition) or a composition id.'),
+        artDirection: z.string().optional(),
+        presentation: z.string().optional(),
+        secondaryArtDirection: z.string().optional(),
+      }).optional(),
+      expectedRevision: z.number().int().optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, (args) => run('manage_candidates', () => service.manageCandidates(args)))
+
+  server.registerTool('manage_history', {
+    title: 'Version history, undo and restore',
+    description: 'Every saved change (by the assistant or by the user in Studio) is a revision with a snapshot. list: newest first with who changed what. undo / redo: step back or forward. restore {revision}: bring back an earlier version. These never delete history: they save the earlier state as a new revision. Asset permissions are not rolled back. Use expectedRevision to avoid undoing someone else\'s newer change.',
+    inputSchema: {
+      project: projectRef,
+      action: z.enum(['list', 'undo', 'redo', 'restore']),
+      revision: z.number().int().optional(),
+      expectedRevision: z.number().int().optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, (args) => run('manage_history', () => service.manageHistory(args)))
+
+  server.registerTool('get_studio_feedback', {
+    title: 'Read the user\'s Studio feedback',
+    description: 'Read what the user did in ShotLuma Studio and has not been handled yet: comments, chosen or rejected candidates, mixes ("composition of A + light of B"), adjustments, permissions, screen-display choices and "continue" hand-offs, each with the page/candidate and design revision it refers to. Persisted in the project, so it works in any client and any later session; nothing depends on the client being notified. Call it when the user says they are done in Studio (or asks you to continue). Optional waitSeconds (≤ 55) with since=collabRevision waits for the next change. Read-only.',
+    inputSchema: {
+      project: projectRef,
+      status: z.enum(['open', 'all']).optional().describe('Default open (the user\'s unhandled items).'),
+      since: z.number().int().optional().describe('collabRevision from a previous call; with waitSeconds, returns when something newer arrives.'),
+      waitSeconds: z.number().int().min(0).max(55).optional(),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (args) => run('get_studio_feedback', () => service.getStudioFeedback(args)))
+
+  server.registerTool('resolve_studio_feedback', {
+    title: 'Mark Studio feedback handled',
+    description: 'After acting on the user\'s Studio feedback, mark each item acknowledged or resolved with a short note of what you changed; Studio shows the note to the user.',
+    inputSchema: {
+      project: projectRef,
+      items: z.array(z.object({ id: z.string(), status: z.enum(['acknowledged', 'resolved']), note: z.string().max(1000).optional() })).min(1),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (args) => run('resolve_studio_feedback', () => service.resolveStudioFeedback(args)))
+
   server.registerTool('generate_layout', {
     title: 'Generate layout variants',
     description: 'Compute one or more editable layout variants (operations for apply_operations) for a canvas and a set of screenshots. Pure geometry: no remote model, no pixel generation. Colors, fonts and device treatment come from the saved visualSystem (else brand, else neutral placeholders); composition is decided here. Placements keep protected screenshots fully visible, upright and unobstructed unless the user granted otherwise. Optionally apply a variant directly to a page.',
