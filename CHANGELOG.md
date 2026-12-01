@@ -7,6 +7,26 @@ The release workflow publishes the section matching the tag as the GitHub Releas
 
 ## [Unreleased]
 
+Planned as 0.4.0 "Art Direction & Local Studio". Not released; see [docs/ACCEPTANCE-0.4.md](docs/ACCEPTANCE-0.4.md) for what is verified and what is still open.
+
+### Added
+- Art-direction system with four combinable dimensions (visual style, composition, art direction, presentation): 10 art directions, 8 compositions, 6 presentations, each with design knowledge and a procedural composer that outputs editable layers. Colors derived from the screenshots or the saved visual system. Tools `list_art_directions`, `generate_candidates` (distinct directions per round), `manage_candidates` (select, reject, promote, mix, remove), `compose_series`.
+- Render primitives (project schema v2): path layers, conic gradients, film grain, extra shadows, blend modes, blur, gradient alpha masks, frosted glass, gradient and vertical text.
+- Screen display decision and transparency: `set_screen_display` at project/page/layer level (layer > page > project > safe default `preserve`) with source and reason; `screenPresentation` in inspect, preview, validate and export results; `screenDisplayNotice` when the drawn result differs from the request; `shotluma-export-report.json` with every export; `preview_screen_display` (zoomed real-render comparison and corner-content analysis).
+- Version history (`manage_history`: list, undo, redo, restore; append-only), cross-process project lock, collaboration state with persisted user feedback and a manual "continue" hand-off (`get_studio_feedback`, `resolve_studio_feedback`).
+- ShotLuma Studio: optional local web workbench (`studio` CLI command, `open_studio`, `get_studio_state`, `close_studio`) — see [docs/STUDIO.md](docs/STUDIO.md).
+- Docs: `docs/ART-DIRECTION.md`, `docs/STUDIO.md`, `docs/PRIVACY.md`, `docs/ACCEPTANCE-0.4.md`; acceptance run `examples/acceptance/`.
+
+### Changed
+- Blend modes, blur and masks are refused on protected assets and on groups containing them (`PROTECTED_EFFECT`).
+- Fidelity reference renders keep the page's other layers at 1% opacity instead of hiding them, so effects elsewhere on the page cannot put the two renders on different compositing paths. The comparison tolerance is unchanged.
+- `REVISION_CONFLICT` explains that the user or the assistant saved a newer change. Atomic writes retry transient Windows `EPERM`/`EBUSY`.
+- `get_server_info` reports `projectSchemaVersion: 2` and `readsProjectSchemaVersions: [1, 2]`.
+
+### Compatibility
+- 0.3 projects open unchanged and are saved as v1 unless a v2 feature is used; the render HTML of every 0.3 example project is byte-identical. The first v1→v2 upgrade copies the original `design.json` to `.shotluma/backups/`. 0.3 engines refuse v2 projects with `SCHEMA_TOO_NEW` instead of dropping fields.
+- Existing tools keep their inputs; results gain fields only.
+
 ## [0.3.0] - 2026-11-30
 
 Design-quality and product release: a visual style system with a user-facing direction workflow, a project-level visual system that later pages reuse, real device screen corners, a real design gallery, AI-assisted installation, verified support for more AI clients, and MCP Registry metadata.

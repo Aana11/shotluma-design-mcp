@@ -20,7 +20,11 @@ Hard rules enforced by the server (not optional):
 - All coordinates are canvas pixels of the page. Layer paint order = array order (later = on top).
 - render_preview writes PNGs to the project folder and returns measurements; it returns image content only when asked, and a full (unmasked) image only with the user's explicit consent, because the client may forward images to a remote model.
 
-Read the resource shotluma://guidelines for the design guide, list_visual_styles for the look and list_layout_styles for composition.`
+Art directions: list_art_directions describes combinable dimensions (visual style, composition, art direction, presentation). For striking or uncertain briefs, generate_candidates builds 2–4 genuinely different options for a page (never just a color or font change); the user picks or mixes (manage_candidates), then compose_series builds the series. Report "degraded" notes in plain words.
+
+Studio: open_studio starts an optional local workbench (127.0.0.1 only) when the user wants to compare, choose or adjust visually. Their choices and notes persist in the project; read them with get_studio_feedback when they say they are done (no notification is assumed), then resolve_studio_feedback. Use expectedRevision; every change is versioned (manage_history).
+
+Read the resource shotluma://guidelines for the design guide, list_visual_styles for the look, list_art_directions for art directions and list_layout_styles for composition.`
 
 export const DESIGN_GUIDELINES = `# Design guide
 
@@ -36,6 +40,12 @@ The server never picks a theme for you. Derive the visual system from the user's
 - Save the decision with set_visual_system (status "confirmed", confirmation = the user's words): palette roles, heading/body type, background, decoration density, device frame + screenDisplay, margins, rules. Later pages, re-edits and series read it back (open_project / inspect_design) and follow it; change it only when the user asks.
 - Palette: one background treatment, one text color, one accent. Typography: one display face for headlines, one quieter face for supporting copy, one highlight treatment.
 - Assign every page a role before a layout. In a series, page 1 is the hero with the single strongest benefit; page 2 the differentiator; then one feature per page, most important first. Longer series can end on breadth (a feature wall or a multi-device overview).
+
+## 1b. Art direction
+- Four independent dimensions: visual style (look), composition (structure), art direction (space, light, material, typographic attitude) and presentation (how the product appears). Combine them freely; list_art_directions explains each with fit and risks.
+- Options must differ in composition and expression. Changing only the background color or the font is not a new option (generate_candidates refuses two options with the same art direction).
+- Give each option a one-line reason tied to the product and purpose. After the user chooses, save it (manage_candidates select) and keep the whole series in that combination (compose_series).
+- Expression never overrides protection: when an option lists "degraded" items, say what was toned down and that it can be enabled only with the user's permission for that screenshot.
 
 ## 2. Copy
 Promotional images are advertisements, not documentation. Every page sells exactly ONE idea — a moment, an outcome, or a removed pain — never a UI tour.

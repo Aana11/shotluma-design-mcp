@@ -57,6 +57,18 @@ ShotLuma 保证什么、不声称什么：
 
 <img src="docs/media/gallery/zoom-compare.jpg" alt="原始截图局部、差异为零的 1:1 导出、重新采样但未重绘的缩放导出" width="100%">
 
+## 0.4 新功能（开发中）
+
+- **艺术方向，而不是模板。** 四个可自由组合的维度：视觉风格、构图、艺术方向（电影感主视觉、悬浮层次、文字主导、产品雕塑、功能聚焦、创意拼贴、未来材质、新粗野主义、连续叙事、有机艺术）和产品展示方式。助手会为同一页面生成 2–4 套构图与表达真正不同的方案，由你选择或混合，后续页面自动沿用。[说明](docs/ART-DIRECTION.md)
+- **ShotLuma Studio。** 可选的本地浏览器工作台：并排比较方案、选定或混合、修改文案与颜色、用真实渲染的局部放大图选择截图展示方式、给助手留言、撤销或恢复任意版本、验证并导出。[使用说明](docs/STUDIO.md)
+- **截图处理完全透明。** 每次结果都会说明请求的展示方式与实际生效的方式、由谁选择及理由、圆角半径，以及是否发生旋转、裁切、遮挡或重采样。选择某种风格绝不等于授权裁切或旋转截图。
+
+| 金融 · 三套方向 | 健身 · 系列 | 阅读（中文）· 系列 |
+|---|---|---|
+| ![](docs/media/acceptance/finance-candidates.jpg) | ![](docs/media/acceptance/fitness-series.jpg) | ![](docs/media/acceptance/reader-series.jpg) |
+
+使用虚构的 MIT 演示应用截图生成，未授予任何截图处理权限，所有截图均验证为原样。[验收报告](docs/ACCEPTANCE-0.4.md)
+
 ## 案例库
 
 用同一组 App 截图、由引擎实际生成的八组不同风格设计。每组都列出生成提示词和验证结果。番迹截图仅作为 README 展示素材，不随仓库分发。[打开案例库 →](examples/gallery/README.md)
@@ -168,7 +180,7 @@ npx -y shotluma-design-mcp@0.3.0 setup
 
 - **更新**：Claude Code 运行 `claude plugin marketplace update shotluma`，再运行 `claude plugin update shotluma-design@shotluma`；Codex 运行 `codex plugin marketplace upgrade shotluma`；其他客户端修改配置中固定的版本号即可。更新不会碰你的项目。[全部客户端 →](docs/INSTALL-CLIENTS.md#update-and-uninstall)
 - **卸载**：只移除插件或服务器，不会删除你的项目、导出文件或 `Documents/ShotLuma`。
-- **隐私**：ShotLuma 只读写你允许的文件夹（当前项目、`Documents/ShotLuma`、你授权的文件夹），不开放网络端口，不上传任何内容。助手使用的 AI 模型可能在云端，所以 ShotLuma 默认不把图片返回给它；完整截图只有在你同意时才会返回。
+- **隐私**：ShotLuma 只读写你允许的文件夹（当前项目、`Documents/ShotLuma`、你授权的文件夹），不上传任何内容。只有在你使用 Studio 时才会开放端口，且仅限本机（127.0.0.1）。[隐私说明](docs/PRIVACY.md)助手使用的 AI 模型可能在云端，所以 ShotLuma 默认不把图片返回给它；完整截图只有在你同意时才会返回。
 - **我在用哪个版本？** 问助手*"现在运行的 ShotLuma 是哪个版本？"*
 
 <details>

@@ -1,0 +1,41 @@
+# ShotLuma Studio (0.4, unreleased)
+
+An optional local web workbench in the same npm package. It is for looking, comparing, choosing, adjusting and commenting; the assistant keeps doing the design work over MCP. Nothing extra to install.
+
+## Start and stop
+
+- **From your assistant:** "open ShotLuma Studio for this project". The assistant calls `open_studio`, your browser opens, and the assistant gives you the link in case it did not.
+- **From a terminal:** `npx shotluma-design-mcp studio <project folder>` (add `--no-open` to only print the link). Ctrl+C stops it.
+- Studio runs inside that process only while it runs. `close_studio` or ending the assistant session stops it. There is no background service.
+
+## What you can do
+
+| Area | What |
+|---|---|
+| Pages | Browse pages, 100% / fit / full-size preview |
+| Options | Compare candidates side by side, choose one, mark "not this", or **mix** two ("layout of A, mood of B, light of C"); toned-down expressions are explained |
+| Styles | The art-direction library (10 directions, compositions, presentations); tick up to four and generate options for the current page |
+| Properties | Edit copy, background color/gradient stops, recolor a color across the page (never the screenshots) |
+| Screenshots | Per screenshot: asked-for vs shown mode, who chose it and why, corner radius and hidden area, rotation/perspective/crop/cover/scale, permissions, file and pixel checks; mismatches are highlighted |
+| Screenshot display… | Zoomed real renders of your original corner and every option (hidden pixels in red), whether your corners contain content, a plain choice of mode and scope (this screenshot / page / project), and a **separate permission button** for cutting real corners |
+| Notes | Write notes for the assistant; see its replies |
+| History | Every change by you or the assistant with time and author; preview any version, restore it, undo/redo (nothing is ever deleted) |
+| Check & export | Validate (file hashes, pixel-exact screenshots, text fit, fonts, contrast) and export PNG + ZIP to the project's `exports/` |
+
+## Working with the assistant
+
+Everything you do in Studio is saved in the project (`design.json` history and `.shotluma/collab.json`), so any assistant — now or in a later session — can read it with `get_studio_feedback`. ShotLuma never assumes your assistant can be notified: press **Continue with AI**, then paste the sentence it shows into your chat (or just say "continue"). The assistant marks your notes as handled with a short reply that appears in Notes.
+
+If the assistant saves a change while you are editing, your edit is refused instead of overwriting it, Studio loads the latest version and asks you to apply the change again. The page updates live when the assistant changes the design.
+
+## Security and privacy
+
+- Listens on `127.0.0.1` only, on a random free port.
+- The link contains a one-time key, exchanged for an HttpOnly, SameSite=Strict cookie. Other websites cannot use your Studio: Host, Origin and Sec-Fetch-Site are checked, every change needs a per-session request key, bodies are JSON with a size limit.
+- Strict Content-Security-Policy; the UI loads nothing from the internet (no CDN, fonts or analytics) and runs no user-supplied code.
+- Only projects inside your allowed folders can be opened; screenshots are only shown as renders through the hash-checked renderer; exports go to the project's `exports/` folder only.
+- Studio can change copy, background, colors, page names, screenshot display and permissions you give. It cannot switch screenshot protection off, add layers or import files; those go through your assistant.
+
+## For integrators
+
+`src/studio/controller.ts` (`StudioController`) exposes every Studio action independent of HTTP; the UI talks to it through the `StudioTransport` interface (`src/studio/ui/transport.ts`). An MCP Apps host can implement that interface without changing the UI.

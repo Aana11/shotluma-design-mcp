@@ -56,6 +56,18 @@ What ShotLuma guarantees, and what it does not claim:
 
 <img src="docs/media/gallery/zoom-compare.jpg" alt="Detail of the original screenshot, a 1:1 export with zero differing pixels, and a scaled export that is resampled but not redrawn" width="100%">
 
+## New in 0.4 (in development)
+
+- **Art directions, not templates.** Four combinable dimensions — visual style, composition, art direction (cinematic hero, floating layers, typography driven, product sculpture, feature focus, creative collage, future material, neo brutalism, continuous story, organic art) and presentation. Your assistant builds 2–4 genuinely different options for a page, you pick or mix them, and the series follows. [How it works](docs/ART-DIRECTION.md)
+- **ShotLuma Studio.** An optional local workbench in your browser: compare options side by side, choose or mix, edit copy and colors, pick how screenshots sit in the device with zoomed real renders, leave notes, undo or restore any version, validate and export. [Studio guide](docs/STUDIO.md)
+- **You always know what happened to your screenshots.** Every result says which display mode was asked for and which is drawn, who chose it and why, the corner radius, and whether anything was rotated, cropped, covered or resampled. A style choice is never permission to cut or tilt.
+
+| Finance · three directions | Fitness · series | Reader (Chinese) · series |
+|---|---|---|
+| ![](docs/media/acceptance/finance-candidates.jpg) | ![](docs/media/acceptance/fitness-series.jpg) | ![](docs/media/acceptance/reader-series.jpg) |
+
+Built from fictional MIT demo apps with no permissions granted; every screenshot verified unaltered. [Acceptance report](docs/ACCEPTANCE-0.4.md)
+
 ## Gallery
 
 Eight designs made with the engine from the same app screenshots, each in a different style. Every case lists its prompt and verification results. The 番迹 screenshots are used here as README material only and are not distributed. [Open the gallery →](examples/gallery/README.md)
@@ -167,7 +179,7 @@ More prompts, and the exact prompt behind each gallery case: [examples/gallery](
 
 - **Update:** Claude Code `claude plugin marketplace update shotluma` then `claude plugin update shotluma-design@shotluma`. Codex `codex plugin marketplace upgrade shotluma`. For other clients, change the pinned version in the config. Updates never touch your projects. [All clients →](docs/INSTALL-CLIENTS.md#update-and-uninstall)
 - **Uninstall:** removes the plugin or server, never your projects, exports or `Documents/ShotLuma`.
-- **Privacy:** ShotLuma reads and writes only in folders you allow (your project folder, `Documents/ShotLuma`, folders you grant). It opens no network port and sends nothing anywhere. Your assistant's AI model may be remote, so ShotLuma returns no images to it unless you ask, and full screenshots only with your consent.
+- **Privacy:** ShotLuma reads and writes only in folders you allow (your project folder, `Documents/ShotLuma`, folders you grant) and sends nothing anywhere. It opens a port only while you use Studio, and only on your own computer (127.0.0.1). [Privacy](docs/PRIVACY.md) Your assistant's AI model may be remote, so ShotLuma returns no images to it unless you ask, and full screenshots only with your consent.
 - **Which version am I on?** Ask *"which ShotLuma version is running?"*
 
 <details>

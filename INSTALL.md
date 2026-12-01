@@ -120,6 +120,10 @@ npx -y shotluma-design-mcp@X.Y.Z allow "<the folder the user named>"
 
 Grants persist in the user config file and survive updates. `npx -y shotluma-design-mcp@X.Y.Z allowed` lists them, and `disallow "<folder>"` removes one.
 
+## 8b. Studio (optional, 0.4)
+
+Nothing extra to install. If the user wants a visual workbench, call `open_studio {project}` (or run `npx shotluma-design-mcp studio <project folder>`). It binds to 127.0.0.1 only and stops with the server. In headless environments (SSH, containers) no browser opens; give the user the returned link only if they can reach that machine's loopback address.
+
 ## 9. Update, uninstall, keep projects
 
 | Action | Plugin clients | Config clients |
