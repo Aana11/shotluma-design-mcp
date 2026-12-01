@@ -11,8 +11,9 @@ import {
   type AssetLookup, type Corners, type Rect,
 } from '../engine/geometry.js'
 import { cornerRadiusCap, isProtected } from '../engine/protection.js'
+import { parseColor } from '../engine/color.js'
 import type {
-  Asset, Background, DeviceLayer, Fill, Gradient, ImageLayer, Layer, Page, Shadow, ShapeLayer, TextLayer,
+  Asset, Background, DeviceLayer, Fill, Gradient, ImageLayer, Layer, Mask, Page, PathLayer, Shadow, ShapeLayer, TextLayer,
 } from '../engine/schema.js'
 
 export const RENDER_ORIGIN = 'https://shotluma.invalid'
@@ -53,21 +54,58 @@ export const familyCss = (list: string) => {
 
 const gradientCss = (gradient: Gradient) => {
   const stops = gradient.stops.map((stop) => `${stop.color} ${(stop.at * 100).toFixed(2)}%`).join(', ')
-  return gradient.type === 'linear'
-    ? `linear-gradient(${gradient.angle}deg, ${stops})`
-    : `radial-gradient(circle at ${(gradient.cx * 100).toFixed(2)}% ${(gradient.cy * 100).toFixed(2)}%, ${stops})`
+  const at = (cx: number, cy: number) => `${(cx * 100).toFixed(2)}% ${(cy * 100).toFixed(2)}%`
+  switch (gradient.type) {
+    case 'linear': return `linear-gradient(${gradient.angle}deg, ${stops})`
+    case 'radial': return `radial-gradient(circle at ${at(gradient.cx, gradient.cy)}, ${stops})`
+    case 'conic': return `conic-gradient(from ${gradient.angle}deg at ${at(gradient.cx, gradient.cy)}, ${stops})`
+  }
 }
 
-const fillCss = (fill: Fill) => (typeof fill === 'string' ? fill : gradientCss(fill))
 const fillBackground = (fill: Fill) => (typeof fill === 'string' ? `background-color:${fill};` : `background-image:${gradientCss(fill)};`)
 
 const shadowCss = (shadow: Shadow) => `${px(shadow.x)} ${px(shadow.y)} ${px(shadow.blur)} ${px(shadow.spread)} ${shadow.color}`
 const dropShadowCss = (shadow: Shadow) => `drop-shadow(${px(shadow.x)} ${px(shadow.y)} ${px(shadow.blur / 2)} ${shadow.color})`
 
+/** The layer's shadow plus its extra shadows (v2), in paint order. */
+const shadowsOf = (layer: Layer): Shadow[] => [...(layer.shadow ? [layer.shadow] : []), ...(layer.shadows ?? [])]
+const boxShadows = (layer: Layer) => shadowsOf(layer).map(shadowCss)
+const dropShadows = (layer: Layer) => shadowsOf(layer).map(dropShadowCss).join(' ')
+
+const maskCss = (mask: Mask) => {
+  const stops = mask.stops.map((stop) => `rgba(0,0,0,${stop.alpha}) ${(stop.at * 100).toFixed(2)}%`).join(', ')
+  const image = mask.type === 'linear'
+    ? `linear-gradient(${mask.angle}deg, ${stops})`
+    : `radial-gradient(circle at ${(mask.cx * 100).toFixed(2)}% ${(mask.cy * 100).toFixed(2)}%, ${stops})`
+  return `-webkit-mask-image:${image};mask-image:${image};-webkit-mask-size:100% 100%;mask-size:100% 100%`
+}
+
+/** v2 layer effects applied on the layer box: blend mode, blur, alpha mask. */
+function effectsCss(layer: Layer): string {
+  const out: string[] = []
+  if (layer.blendMode && layer.blendMode !== 'normal') out.push(`mix-blend-mode:${layer.blendMode}`)
+  if (layer.blur && layer.blur > 0) out.push(`filter:blur(${px(layer.blur)})`)
+  if (layer.mask) out.push(maskCss(layer.mask))
+  return out.join(';')
+}
+
+/** Inline SVG film grain: deterministic fractal noise tinted with the pattern color (its alpha = strength). */
+function grainHtml(id: string, pattern: NonNullable<Background['pattern']>): string {
+  const [r, g, b, a] = parseColor(pattern.color) ?? [255, 255, 255, 0.12]
+  const frequency = Math.min(2, Math.max(0.05, 2.6 / pattern.size)).toFixed(4)
+  const k = (n: number) => (Math.round(n * 10000) / 10000).toString()
+  return `<svg class="bg" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" preserveAspectRatio="none"><filter id="${id}" x="0" y="0" width="100%" height="100%">`
+    + `<feTurbulence type="fractalNoise" baseFrequency="${frequency}" numOctaves="2" seed="7" stitchTiles="stitch"/>`
+    + `<feColorMatrix type="matrix" values="0 0 0 0 ${k(r / 255)} 0 0 0 0 ${k(g / 255)} 0 0 0 0 ${k(b / 255)} ${k(2.4 * a)} 0 0 0 ${k(-0.75 * a)}"/>`
+    + `</filter><rect width="100%" height="100%" filter="url(#${id})"/></svg>`
+}
+
 function patternCss(pattern: NonNullable<Background['pattern']>): string {
   const size = px(pattern.size)
   const color = pattern.color
   switch (pattern.kind) {
+    case 'grain':
+      return ''
     case 'dots':
       return `background-image:radial-gradient(circle, ${color} 0 ${px(pattern.size * 0.06)}, transparent ${px(pattern.size * 0.07)});background-size:${size} ${size};`
     case 'grid':
@@ -95,7 +133,7 @@ function backgroundHtml(page: Page, options: HtmlOptions, lookup: AssetLookup): 
     }
     if (bg.overlay && bg.overlayOpacity > 0) parts.push(`<div class="bg" style="${fillBackground(bg.overlay)}opacity:${bg.overlayOpacity}"></div>`)
   }
-  if (bg.pattern) parts.push(`<div class="bg" style="${patternCss(bg.pattern)}"></div>`)
+  if (bg.pattern) parts.push(bg.pattern.kind === 'grain' ? grainHtml(`grain-${page.id}`, bg.pattern) : `<div class="bg" style="${patternCss(bg.pattern)}"></div>`)
   return parts.join('')
 }
 
@@ -113,6 +151,7 @@ function boxStyle(layer: Layer, size: { width: number; height: number }, autoHei
     layer.opacity !== 1 ? `opacity:${layer.opacity}` : '',
     transforms.length > 0 ? `transform:${transforms.join(' ')}` : '',
     layer.visible ? '' : 'display:none',
+    effectsCss(layer),
   ].filter(Boolean).join(';')
 }
 
@@ -152,8 +191,9 @@ function imageHtml(layer: ImageLayer, size: { width: number; height: number }, l
   const shadows: string[] = []
   if (layer.border) shadows.push(`0 0 0 ${px(layer.border.width)} ${layer.border.color}`)
   const opaque = asset.mime === 'image/jpeg'
-  const wrapperShadow = layer.shadow && opaque ? `box-shadow:${[shadowCss(layer.shadow), ...shadows].join(',')};` : shadows.length > 0 ? `box-shadow:${shadows.join(',')};` : ''
-  const filter = layer.shadow && !opaque ? `filter:${dropShadowCss(layer.shadow)};` : ''
+  const hasShadow = shadowsOf(layer).length > 0
+  const wrapperShadow = hasShadow && opaque ? `box-shadow:${[...boxShadows(layer), ...shadows].join(',')};` : shadows.length > 0 ? `box-shadow:${shadows.join(',')};` : ''
+  const filter = hasShadow && !opaque ? `filter:${dropShadows(layer)};` : ''
   return `<div class="clip" style="left:${px(clip.x)};top:${px(clip.y)};width:${px(clip.width)};height:${px(clip.height)};border-radius:${px(radius)};${wrapperShadow}${filter}">`
     + `<div class="clipin" style="border-radius:${px(radius)}">`
     + `<img alt="" data-protected-content="${isProtected(asset) ? layer.id : ''}" src="${RENDER_ORIGIN}/asset/${asset.id}" style="left:${px(draw.x)};top:${px(draw.y)};width:${px(draw.width)};height:${px(draw.height)}">`
@@ -207,7 +247,7 @@ function deviceHtml(layer: DeviceLayer, lookup: AssetLookup, options: HtmlOption
     const depthPx = Math.round(o.depth * 0.035 * unit)
     const shadows: string[] = []
     for (let i = 1; i <= depthPx; i += 1) shadows.push(`${i}px ${i}px 0 ${darken(o.color)}`)
-    if (layer.shadow) shadows.push(shadowCss(layer.shadow))
+    shadows.push(...boxShadows(layer))
     const rim = Math.max(1, unit * 0.004)
     parts.push(
       `<div class="part" style="left:${px(body.x)};top:${px(body.y)};width:${px(body.width)};height:${px(body.height)};border-radius:${bodyCorners};background:${o.color};`
@@ -247,8 +287,8 @@ function deviceHtml(layer: DeviceLayer, lookup: AssetLookup, options: HtmlOption
       parts.push(`<div class="part" style="left:${px(b.x)};top:${px(b.y)};width:${px(b.width)};height:${px(b.height)};border-radius:0 0 ${px(b.height * 0.9)} ${px(b.height * 0.9)};background:linear-gradient(${o.color}, ${darken(o.color)})"></div>`)
       parts.push(`<div class="part" style="left:${px(b.x + b.width * 0.42)};top:${px(b.y)};width:${px(b.width * 0.16)};height:${px(b.height * 0.32)};border-radius:0 0 ${px(b.height * 0.3)} ${px(b.height * 0.3)};background:${darken(o.color)}"></div>`)
     }
-  } else if (layer.shadow) {
-    parts.push(`<div class="part" style="left:${px(g.display.x)};top:${px(g.display.y)};width:${px(g.display.width)};height:${px(g.display.height)};border-radius:${cornersCss(g.displayCorners)};box-shadow:${shadowCss(layer.shadow)}"></div>`)
+  } else if (shadowsOf(layer).length > 0) {
+    parts.push(`<div class="part" style="left:${px(g.display.x)};top:${px(g.display.y)};width:${px(g.display.width)};height:${px(g.display.height)};border-radius:${cornersCss(g.displayCorners)};box-shadow:${boxShadows(layer).join(',')}"></div>`)
   }
   // Display. preserve (inset): rounded display with the screenshot fully inside it; the thin band
   // around it keeps realistic rounded corners without cutting any pixel. rounded (clip) / rectangle
@@ -318,13 +358,18 @@ function textHtml(layer: TextLayer): string {
   const box = layer.box
   const decorations: string[] = []
   if (s.stroke && s.stroke.width > 0) decorations.push(`-webkit-text-stroke:${px(s.stroke.width)} ${s.stroke.color};paint-order:stroke fill`)
-  if (s.textShadow) decorations.push(`text-shadow:${px(s.textShadow.x)} ${px(s.textShadow.y)} ${px(s.textShadow.blur)} ${s.textShadow.color}`)
+  // Gradient glyph fill (v2): background clipped to the text. text-shadow would paint above a
+  // clipped background, so with a fill the text shadow becomes a drop-shadow filter instead.
+  if (s.fill) decorations.push(`background-image:${gradientCss(s.fill)};-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent`)
+  if (s.textShadow && !s.fill) decorations.push(`text-shadow:${px(s.textShadow.x)} ${px(s.textShadow.y)} ${px(s.textShadow.blur)} ${s.textShadow.color}`)
+  if (s.writingMode === 'vertical') decorations.push('writing-mode:vertical-rl;text-orientation:mixed')
   const justify = s.verticalAlign === 'middle' ? 'center' : s.verticalAlign === 'bottom' ? 'flex-end' : 'flex-start'
+  const filters = [dropShadows(layer), s.fill && s.textShadow ? dropShadowCss(s.textShadow) : ''].filter(Boolean).join(' ')
   const boxStyles = [
     box?.fill ? fillBackground(box.fill) : '',
     box ? `padding:${px(box.padding)};border-radius:${px(box.cornerRadius)};` : '',
     box?.border ? `box-shadow:inset 0 0 0 ${px(box.border.width)} ${box.border.color};` : '',
-    layer.shadow ? `filter:${dropShadowCss(layer.shadow)};` : '',
+    filters ? `filter:${filters};` : '',
     `justify-content:${justify};`,
   ].join('')
   const textStyle = [
@@ -360,7 +405,11 @@ const STROKE_PATHS: Partial<Record<ShapeLayer['shape'], string>> = {
   ring: '<ellipse cx="50" cy="50" rx="44" ry="44"/>',
 }
 
-function svgGradient(id: string, fill: Fill): { defs: string; paint: string } {
+/**
+ * SVG paint for a fill. SVG has no conic gradient, so a conic fill returns `conic`: the caller
+ * paints the geometry as a clip path over an HTML conic-gradient (foreignObject), no network.
+ */
+function svgGradient(id: string, fill: Fill): { defs: string; paint: string; conic?: string } {
   if (typeof fill === 'string') return { defs: '', paint: fill }
   const stops = fill.stops.map((stop) => `<stop offset="${stop.at}" stop-color="${stop.color}"/>`).join('')
   if (fill.type === 'linear') {
@@ -369,27 +418,57 @@ function svgGradient(id: string, fill: Fill): { defs: string; paint: string } {
     const y = Math.sin(rad) / 2
     return { defs: `<linearGradient id="${id}" x1="${0.5 - x}" y1="${0.5 - y}" x2="${0.5 + x}" y2="${0.5 + y}">${stops}</linearGradient>`, paint: `url(#${id})` }
   }
+  if (fill.type === 'conic') return { defs: '', paint: 'none', conic: gradientCss(fill) }
   return { defs: `<radialGradient id="${id}" cx="${fill.cx}" cy="${fill.cy}" r="0.7">${stops}</radialGradient>`, paint: `url(#${id})` }
 }
 
+/** Closed geometry filled with a conic gradient: clip path + foreignObject (inline, nothing loaded). */
+function conicFill(id: string, geometry: string, width: number, height: number, css: string): string {
+  return `<defs><clipPath id="${id}">${geometry}</clipPath></defs><foreignObject x="0" y="0" width="${width}" height="${height}" clip-path="url(#${id})">`
+    + `<div xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;background-image:${css}"></div></foreignObject>`
+}
+
 function shapeHtml(layer: ShapeLayer): string {
-  const shadow = layer.shadow ? `filter:${dropShadowCss(layer.shadow)};` : ''
+  const drop = dropShadows(layer)
+  const shadow = drop ? `filter:${drop};` : ''
   if (layer.shape === 'rect' || layer.shape === 'ellipse' || layer.shape === 'pill') {
     const radius = layer.shape === 'ellipse' ? '50%' : layer.shape === 'pill' ? px(Math.min(layer.width, layer.height) / 2) : px(layer.cornerRadius)
-    const border = layer.stroke && layer.stroke.width > 0 ? `box-shadow:inset 0 0 0 ${px(layer.stroke.width)} ${layer.stroke.color};` : ''
-    return `<div class="fill" style="${fillBackground(layer.fill)}border-radius:${radius};${border}${shadow}"></div>`
+    const shadows = [...boxShadows(layer), ...(layer.stroke && layer.stroke.width > 0 ? [`inset 0 0 0 ${px(layer.stroke.width)} ${layer.stroke.color}`] : [])]
+    const backdrop = layer.backdropBlur ? `-webkit-backdrop-filter:blur(${px(layer.backdropBlur)});backdrop-filter:blur(${px(layer.backdropBlur)});` : ''
+    return `<div class="fill" style="${fillBackground(layer.fill)}border-radius:${radius};${shadows.length > 0 ? `box-shadow:${shadows.join(',')};` : ''}${backdrop}"></div>`
   }
   const gradient = svgGradient(`g-${layer.id}`, layer.fill)
   const strokeOnly = STROKE_PATHS[layer.shape]
   if (strokeOnly) {
     const width = layer.stroke?.width ?? Math.max(2, Math.min(layer.width, layer.height) * 0.08)
-    const color = layer.stroke?.color ?? gradient.paint
+    const color = layer.stroke?.color ?? (gradient.conic ? '#888888' : gradient.paint)
     return `<svg class="fill" viewBox="0 0 100 100" preserveAspectRatio="none" style="overflow:visible;${shadow}"><defs>${gradient.defs}</defs>`
       + `<g fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke">${strokeOnly.replace('/>', ' vector-effect="non-scaling-stroke"/>')}</g></svg>`
   }
   const stroke = layer.stroke && layer.stroke.width > 0 ? ` stroke="${layer.stroke.color}" stroke-width="${layer.stroke.width}" stroke-linejoin="round"` : ''
   const shape = (SHAPE_PATHS[layer.shape] ?? '').replace('/>', ` vector-effect="non-scaling-stroke"/>`)
+  if (gradient.conic) {
+    return `<svg class="fill" viewBox="0 0 100 100" preserveAspectRatio="none" style="overflow:visible;${shadow}">${conicFill(`c-${layer.id}`, SHAPE_PATHS[layer.shape] ?? '', 100, 100, gradient.conic)}`
+      + `${stroke ? `<g fill="none"${stroke}>${shape}</g>` : ''}</svg>`
+  }
   return `<svg class="fill" viewBox="0 0 100 100" preserveAspectRatio="none" style="overflow:visible;${shadow}"><defs>${gradient.defs}</defs><g fill="${gradient.paint}"${stroke}>${shape}</g></svg>`
+}
+
+/** Free vector path (v2). Path data is schema-restricted to commands and numbers. */
+function pathHtml(layer: PathLayer): string {
+  const drop = dropShadows(layer)
+  const { width: vw, height: vh } = layer.viewBox
+  const gradient = layer.fill ? svgGradient(`g-${layer.id}`, layer.fill) : { defs: '', paint: 'none' as string, conic: undefined }
+  const s = layer.stroke
+  const strokeAttrs = s && s.width > 0
+    ? ` stroke="${s.color}" stroke-width="${s.width}" stroke-linecap="${s.cap}" stroke-linejoin="${s.join}"${s.dash && s.dash.length > 0 ? ` stroke-dasharray="${s.dash.join(' ')}"` : ''} vector-effect="non-scaling-stroke"`
+    : ''
+  const open = `<svg class="fill" viewBox="0 0 ${vw} ${vh}" preserveAspectRatio="none" style="overflow:visible;${drop ? `filter:${drop};` : ''}">`
+  if (gradient.conic) {
+    return `${open}${conicFill(`c-${layer.id}`, `<path d="${layer.d}" clip-rule="${layer.fillRule}"/>`, vw, vh, gradient.conic)}`
+      + `${strokeAttrs ? `<path d="${layer.d}" fill="none"${strokeAttrs}/>` : ''}</svg>`
+  }
+  return `${open}<defs>${gradient.defs}</defs><path d="${layer.d}" fill="${gradient.paint}" fill-rule="${layer.fillRule}"${strokeAttrs}/></svg>`
 }
 
 function layerHtml(layer: Layer, lookup: AssetLookup, options: HtmlOptions): string {
@@ -409,6 +488,8 @@ function layerHtml(layer: Layer, lookup: AssetLookup, options: HtmlOptions): str
       return `${open}${textHtml(layer)}</div>`
     case 'shape':
       return `${open}${shapeHtml(layer)}</div>`
+    case 'path':
+      return `${open}${pathHtml(layer)}</div>`
   }
 }
 

@@ -8,7 +8,14 @@
  */
 import { z } from 'zod'
 
-export const SCHEMA_VERSION = 1
+/** Newest project schema this engine reads and writes. */
+export const SCHEMA_VERSION = 2
+/**
+ * Versions accepted on load. v1 -> v2 is an identity migration: v2 only adds optional
+ * fields. A project is saved as v1 unless it uses a v2 feature (see project/schema-version.ts),
+ * so projects edited without new features stay readable by 0.3.x engines.
+ */
+export const SUPPORTED_SCHEMA_VERSIONS = [1, 2] as const
 
 // ---------------------------------------------------------------------------
 // Primitives
@@ -50,7 +57,15 @@ export const RadialGradient = z.object({
   stops: z.array(GradientStop).min(2).max(12),
 })
 
-export const Gradient = z.discriminatedUnion('type', [LinearGradient, RadialGradient])
+export const ConicGradient = z.object({
+  type: z.literal('conic'),
+  angle: finite().default(0).describe('Start angle in degrees (0 = up, clockwise).'),
+  cx: z.number().min(-1).max(2).default(0.5),
+  cy: z.number().min(-1).max(2).default(0.5),
+  stops: z.array(GradientStop).min(2).max(12),
+}).describe('v2. Sweep gradient around a centre (iridescent / metallic materials).')
+
+export const Gradient = z.discriminatedUnion('type', [LinearGradient, RadialGradient, ConicGradient])
 export type Gradient = z.infer<typeof Gradient>
 
 /** A solid color or a gradient. */
@@ -72,7 +87,7 @@ export const Stroke = z.object({
 })
 
 export const Pattern = z.object({
-  kind: z.enum(['dots', 'grid', 'diagonal', 'waves']),
+  kind: z.enum(['dots', 'grid', 'diagonal', 'waves', 'grain']).describe('grain (v2): deterministic film-grain noise; color alpha sets its strength.'),
   color: Color.default('rgba(255,255,255,0.12)'),
   size: z.number().min(4).max(1000).default(48).describe('Tile size in canvas px.'),
 })
@@ -102,6 +117,28 @@ export type Background = z.infer<typeof Background>
 // Layers
 // ---------------------------------------------------------------------------
 
+export const BLEND_MODES = [
+  'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn',
+  'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity', 'plus-lighter',
+] as const
+
+export const AlphaStop = z.object({
+  at: z.number().min(0).max(1),
+  alpha: z.number().min(0).max(1),
+})
+
+/** v2. Alpha mask over the layer (fades), built from gradients only, so it loads nothing. */
+export const Mask = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('linear'), angle: finite().default(180), stops: z.array(AlphaStop).min(2).max(8) }),
+  z.object({
+    type: z.literal('radial'),
+    cx: z.number().min(-1).max(2).default(0.5),
+    cy: z.number().min(-1).max(2).default(0.5),
+    stops: z.array(AlphaStop).min(2).max(8),
+  }),
+])
+export type Mask = z.infer<typeof Mask>
+
 const layerBase = {
   id: Id,
   name: z.string().max(120).optional(),
@@ -113,6 +150,10 @@ const layerBase = {
   visible: z.boolean().default(true),
   locked: z.boolean().default(false),
   shadow: Shadow.optional(),
+  shadows: z.array(Shadow).max(4).optional().describe('v2. Extra shadows painted with "shadow" (layered depth, hard offset + soft ambient).'),
+  blendMode: z.enum(BLEND_MODES).optional().describe('v2. How the layer mixes with what is below it. Never allowed on protected assets or groups containing them.'),
+  blur: z.number().min(0).max(1000).optional().describe('v2. Gaussian blur radius in canvas px (glows, light, depth of field). Never on protected assets.'),
+  mask: Mask.optional().describe('v2. Gradient alpha mask (fade out). Never on protected assets.'),
 }
 
 export const Perspective = z.object({
@@ -168,6 +209,8 @@ export const TextStyle = z.object({
   underline: z.boolean().default(false),
   stroke: Stroke.optional(),
   textShadow: Shadow.optional(),
+  fill: Gradient.optional().describe('v2. Gradient fill for the glyphs (overrides color for painting; color still drives contrast checks).'),
+  writingMode: z.enum(['horizontal', 'vertical']).optional().describe('v2. vertical = top-to-bottom columns, right to left (CJK editorial).'),
 })
 export type TextStyle = z.infer<typeof TextStyle>
 
@@ -200,7 +243,31 @@ export const ShapeLayer = z.object({
   fill: Fill.default('#e5e5e5').describe('Fill for closed shapes; stroke color source for line/arrow/wave/ring when stroke is omitted.'),
   stroke: Stroke.optional(),
   cornerRadius: z.number().min(0).max(10_000).default(0).describe('rect only.'),
+  backdropBlur: z.number().min(0).max(500).optional().describe('v2. Frosted-glass blur of whatever is behind the shape (rect/ellipse/pill). Never over protected assets.'),
 })
+
+/** SVG path data: commands and numbers only (no references, no markup). */
+const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,\s+-]+$/
+
+export const PathStroke = z.object({
+  width: z.number().min(0).max(500),
+  color: Color,
+  dash: z.array(z.number().min(0).max(5000)).max(8).optional().describe('Dash pattern in canvas px.'),
+  cap: z.enum(['butt', 'round', 'square']).default('round'),
+  join: z.enum(['miter', 'round', 'bevel']).default('round'),
+})
+
+export const PathLayer = z.object({
+  ...layerBase,
+  type: z.literal('path'),
+  height: z.number().positive().max(100_000),
+  d: z.string().min(1).max(20_000).regex(PATH_DATA, 'Path data may contain SVG path commands and numbers only.').describe('SVG path data in viewBox units.'),
+  viewBox: z.object({ width: z.number().positive().max(100_000), height: z.number().positive().max(100_000) }).default({ width: 100, height: 100 })
+    .describe('Coordinate box of "d"; it is stretched to the layer box.'),
+  fill: Fill.optional().describe('Omit (or "transparent") for an open stroke-only path.'),
+  fillRule: z.enum(['nonzero', 'evenodd']).default('nonzero'),
+  stroke: PathStroke.optional(),
+}).describe('v2. Free vector path: organic forms, light beams, connectors, torn edges, contour lines.')
 
 export const DEVICE_FRAMES = ['none', 'thin', 'phone', 'tablet', 'laptop', 'browser', 'window'] as const
 
@@ -224,6 +291,8 @@ export const DeviceFrameOptions = z.object({
   chromeColor: Color.optional().describe('Toolbar / title bar color for browser and window frames.'),
   addressText: z.string().max(120).optional().describe('Text in the browser address pill (plain text, never loaded).'),
   screenColor: Color.optional().describe('Display color around the screenshot. Default: the uniform edge colors of the screenshot (seamless rounded display), else near-black.'),
+  screenDisplaySource: z.enum(['user', 'ai', 'art-direction']).optional().describe('v2. Who chose this layer\'s screenDisplay.'),
+  screenDisplayReason: z.string().max(300).optional().describe('v2. Why (shown to the user in reports).'),
 })
 
 export const DeviceLayer = z.object({
@@ -241,8 +310,9 @@ export type ImageLayer = z.infer<typeof ImageLayer>
 export type TextLayer = z.infer<typeof TextLayer>
 export type ShapeLayer = z.infer<typeof ShapeLayer>
 export type DeviceLayer = z.infer<typeof DeviceLayer>
+export type PathLayer = z.infer<typeof PathLayer>
 export type GroupLayer = z.infer<typeof layerBaseGroup> & { type: 'group'; height: number; children: Layer[] }
-export type Layer = ImageLayer | TextLayer | ShapeLayer | DeviceLayer | GroupLayer
+export type Layer = ImageLayer | TextLayer | ShapeLayer | DeviceLayer | PathLayer | GroupLayer
 
 const layerBaseGroup = z.object({ ...layerBase })
 
@@ -256,16 +326,70 @@ export const GroupLayer: z.ZodType<GroupLayer> = z.lazy(() =>
 ) as unknown as z.ZodType<GroupLayer>
 
 export const Layer: z.ZodType<Layer> = z.lazy(() =>
-  z.union([ImageLayer, TextLayer, ShapeLayer, DeviceLayer, GroupLayer]),
+  z.union([ImageLayer, TextLayer, ShapeLayer, DeviceLayer, PathLayer, GroupLayer]),
 ) as unknown as z.ZodType<Layer>
 
 // ---------------------------------------------------------------------------
 // Pages, assets, brand, project
 // ---------------------------------------------------------------------------
 
+/** v2. A screen-display choice at page or project level (inherited by devices without their own choice). */
+export const ScreenDisplayChoice = z.object({
+  mode: z.enum(SCREEN_DISPLAYS),
+  source: z.enum(['user', 'ai', 'art-direction']).default('ai').describe('user = the user picked it; ai = recommended by the assistant; art-direction = implied by a chosen art direction.'),
+  reason: z.string().max(300).optional().describe('Plain-language reason shown to the user.'),
+  decidedAt: z.string().optional(),
+}).describe('Choosing a mode never grants anything: "rounded" still needs the per-asset cornerRadius grant to cut more than 3%.')
+export type ScreenDisplayChoice = z.infer<typeof ScreenDisplayChoice>
+
+/** Generic visual styles of the style library (list_visual_styles). Guidance, never templates. */
+export const VISUAL_STYLE_IDS = ['minimal', 'premium', 'tech', 'playful', 'editorial', 'soft', 'bold'] as const
+export type VisualStyleId = (typeof VISUAL_STYLE_IDS)[number]
+
+// ---------------------------------------------------------------------------
+// Art direction (v2): four independent, combinable dimensions
+// ---------------------------------------------------------------------------
+
+/** Expression: space, light, material and typographic attitude. */
+export const ART_DIRECTION_IDS = [
+  'cinematic-hero', 'floating-layers', 'typography-driven', 'product-sculpture', 'feature-focus',
+  'creative-collage', 'future-material', 'neo-brutalism', 'continuous-story', 'organic-art',
+] as const
+export type ArtDirectionId = (typeof ART_DIRECTION_IDS)[number]
+
+/** Structure: where the product, the copy and the supporting zones sit. */
+export const COMPOSITION_IDS = ['hero-center', 'offset-hero', 'split-band', 'diagonal', 'layered-depth', 'type-grid', 'collage-board', 'panorama'] as const
+export type CompositionId = (typeof COMPOSITION_IDS)[number]
+
+/** How the product and its features appear. */
+export const PRESENTATION_IDS = ['device-hero', 'device-pair', 'frameless-card', 'card-stack', 'feature-callout', 'screen-sequence'] as const
+export type PresentationId = (typeof PRESENTATION_IDS)[number]
+
+export const ArtCombo = z.object({
+  visualStyles: z.array(z.enum(VISUAL_STYLE_IDS)).max(3).default([]).describe('Look (palette/type character). Empty = taken from the saved visual system.'),
+  composition: z.enum(COMPOSITION_IDS),
+  artDirection: z.enum(ART_DIRECTION_IDS),
+  secondaryArtDirection: z.enum(ART_DIRECTION_IDS).optional().describe('Optional second expression mixed in (its light/material/type traits, not its structure).'),
+  presentation: z.enum(PRESENTATION_IDS),
+})
+export type ArtCombo = z.infer<typeof ArtCombo>
+
+export const CandidateMeta = z.object({
+  round: Id.describe('Candidate round: candidates generated together for one decision.'),
+  combo: ArtCombo,
+  rationale: z.string().max(600).optional(),
+  status: z.enum(['proposed', 'selected', 'rejected']).default('proposed'),
+  createdBy: z.enum(['ai', 'user', 'studio']).default('ai'),
+  createdAt: z.string().optional(),
+  sourcePageId: Id.optional().describe('Page whose canvas, copy and screenshots the candidate was built from.'),
+  degraded: z.array(z.string().max(300)).max(10).optional().describe('What the composer toned down because a protection grant was missing.'),
+})
+export type CandidateMeta = z.infer<typeof CandidateMeta>
+
 export const PagePreview = z.object({
   direction: z.string().min(1).max(60).describe('Visual direction this page previews, e.g. "minimal" or "premium+editorial".'),
   label: z.string().max(120).optional().describe('Short label shown to the user when comparing, e.g. "A · Minimal".'),
+  candidate: CandidateMeta.optional().describe('v2. Set on art-direction candidates (generate_candidates / Studio).'),
 }).describe('Marks a page as a low-cost visual-direction preview. Preview pages are skipped by export_design unless pageIds names them.')
 
 export const Page = z.object({
@@ -276,6 +400,7 @@ export const Page = z.object({
   background: Background.default({ type: 'solid', color: '#ffffff' }),
   layers: z.array(Layer).max(2000).default([]),
   preview: PagePreview.optional(),
+  screenDisplay: ScreenDisplayChoice.optional().describe('v2. Page-level screen display for devices without their own choice.'),
 })
 export type Page = z.infer<typeof Page>
 
@@ -333,10 +458,6 @@ export type Brand = z.infer<typeof Brand>
 // Visual system (the chosen design language, kept with the project)
 // ---------------------------------------------------------------------------
 
-/** Generic visual styles of the style library (list_visual_styles). Guidance, never templates. */
-export const VISUAL_STYLE_IDS = ['minimal', 'premium', 'tech', 'playful', 'editorial', 'soft', 'bold'] as const
-export type VisualStyleId = (typeof VISUAL_STYLE_IDS)[number]
-
 /** How the direction was reached: a library style (or a mix), AI-decided, user-described, or extracted from a reference. */
 export const VISUAL_DIRECTIONS = ['preset', 'auto', 'custom', 'reference'] as const
 
@@ -392,6 +513,14 @@ export const VisualSystem = z.object({
     layoutStyles: z.array(z.string().max(40)).max(8).optional().describe('Preferred generate_layout styles.'),
   }).optional(),
   rules: z.array(z.string().max(240)).max(20).default([]).describe('Do / don\'t rules that keep later pages consistent.'),
+  art: z.object({
+    composition: z.enum(COMPOSITION_IDS).optional(),
+    artDirection: z.enum(ART_DIRECTION_IDS).optional(),
+    secondaryArtDirection: z.enum(ART_DIRECTION_IDS).optional(),
+    presentation: z.enum(PRESENTATION_IDS).optional(),
+    notes: z.string().max(600).optional(),
+  }).optional().describe('v2. The agreed art-direction combination, reused by later pages of the series.'),
+  screenDisplayPreference: ScreenDisplayChoice.optional().describe('v2. Project-wide screen display preference, inherited by pages and devices without their own choice. Separate from device.screenDisplay (a generator hint kept for 0.3 compatibility).'),
   updatedAt: z.string().optional(),
 })
 export type VisualSystem = z.infer<typeof VisualSystem>
@@ -403,7 +532,7 @@ export const AuditEntry = z.object({
 })
 
 export const Project = z.object({
-  schemaVersion: z.literal(SCHEMA_VERSION),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]),
   id: Id,
   name: z.string().min(1).max(120),
   createdAt: z.string(),
