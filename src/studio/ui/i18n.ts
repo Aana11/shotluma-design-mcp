@@ -252,7 +252,9 @@ function detect(): Lang {
   } catch {
     // storage unavailable: fall back to the browser language
   }
-  return /^zh/i.test(navigator.language || '') ? 'zh' : 'en'
+  // Guarded so the module also loads outside a browser (tests on Node 20 have no navigator).
+  const language = typeof navigator === 'undefined' ? '' : navigator.language || ''
+  return /^zh/i.test(language) ? 'zh' : 'en'
 }
 
 export const lang = () => current
