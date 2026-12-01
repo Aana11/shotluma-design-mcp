@@ -47,7 +47,7 @@ Other clients: any MCP client that can launch local stdio servers is 🔌 protoc
 | Platform | Status |
 |---|---|
 | Windows 11 x64, Node 24 | ✅ all tests above |
-| Linux x64 (Node 20, 22), macOS arm64, Windows x64 | CI matrix: unit, rendering fidelity, MCP stdio, clean install of the npm tarball with PNG export |
+| Linux x64 (Node 20, 22), macOS arm64, Windows x64 | Full CI matrix, once per release (`full-ci.yml`): unit, rendering fidelity, MCP stdio, clean install of the npm tarball with PNG export |
 | macOS x64, Linux arm64 | ❔ expected to work (Node, sharp and Chromium support them), not tested |
 
 ## Requirements

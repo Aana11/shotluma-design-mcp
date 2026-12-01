@@ -1,0 +1,85 @@
+name: MCP Registry
+
+# Lists a released version (server.json metadata) in the official MCP Registry.
+# A secondary distribution step: release.yml calls it after the npm version is verified
+# installable, but the GitHub Release and the stable/beta channels never wait for it.
+# If the registry is down, this job fails visibly and nothing else is affected.
+#
+# Retry on its own (no rebuild, no test matrix):
+#   gh workflow run mcp-registry.yml -f tag=v0.5.0
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Released tag, e.g. v0.5.0 (must already be on npm)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to the MCP Registry
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write   # mcp-publisher login github-oidc
+    env:
+      TAG: ${{ inputs.tag }}
+      MCP_PUBLISHER_VERSION: v1.8.1
+    steps:
+      - name: Tag format
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::'$TAG' is not a release tag (vX.Y.Z or vX.Y.Z-beta.N)"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: server.json matches the tag, and npm has the version
+        run: |
+          node scripts/version-sync.mjs --check --tag "$TAG"
+          version="${TAG#v}"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          name=$(node -p "require('./package.json').name")
+          # The registry verifies ownership from "mcpName" in the *published* npm package.
+          npm view "$name@$version" version >/dev/null 2>&1 \
+            || { echo "::error::$name@$version is not on npm yet; publish it first (release.yml)."; exit 1; }
+      - name: Publish
+        run: |
+          server=$(node -p "require('./server.json').name")
+          listed() {
+            curl -fsS "https://registry.modelcontextprotocol.io/v0.1/servers?search=$server" \
+              | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const v=process.env.VERSION;const list=(JSON.parse(s).servers||[]).map(e=>(e.server||e).version);process.exit(list.includes(v)?0:1)})"
+          }
+          if listed; then
+            echo "$server $VERSION is already in the MCP Registry; skipping."
+            echo "MCP Registry: $server $VERSION already listed" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher validate
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
+          for i in $(seq 1 12); do
+            if listed; then echo "MCP Registry: $server $VERSION listed" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+            echo "not listed yet ($i)"; sleep 10
+          done
+          echo "::warning::published, but $server $VERSION is not in the search results yet"
+      - name: Report failure
+        if: failure()
+        run: |
+          {
+            echo "### MCP Registry publish failed for $TAG"
+            echo "npm, the GitHub Release and the stable/beta channels are not affected by this step."
+            echo "Retry when the registry is healthy: \`gh workflow run mcp-registry.yml -f tag=$TAG\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::MCP Registry publish failed for $TAG (non-blocking). Retry: gh workflow run mcp-registry.yml -f tag=$TAG"

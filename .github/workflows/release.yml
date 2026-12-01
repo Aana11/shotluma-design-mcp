@@ -1,22 +1,41 @@
 name: Release
 
-# Pushing a tag vX.Y.Z (stable) or vX.Y.Z-beta.N (pre-release) publishes:
-#   npm shotluma-design-mcp (dist-tag latest / beta, with provenance),
-#   a GitHub Release (npm tarball, plugin zip, SHA256SUMS, notes from CHANGELOG),
-#   and moves the marketplace channel branch (stable / beta) to the tagged commit
-#   only after the npm version is confirmed installable.
+# Pushing a tag vX.Y.Z (stable) or vX.Y.Z-beta.N (pre-release) releases that exact commit:
+#
+#   resolve       tag -> commit SHA; tag = package = manifests = server.json = CHANGELOG;
+#                 the commit is on main
+#   full-ci       full-ci.yml, once, on that SHA: build + pack once, then the
+#                 Windows/macOS/Linux matrix tests that very tarball
+#   publish-npm   npm publish of the tested tarball (provenance, OIDC trusted publishing)
+#   verify-npm    the registry serves the tested tarball and `npx <pkg>@X.Y.Z` installs
+#   github-release  GitHub Release with the same tarball, plugin zip and SHA256SUMS
+#   channels      fast-forwards stable (+ beta), or beta for pre-releases
+#   mcp-registry  official MCP Registry listing: non-blocking, retry with mcp-registry.yml
+#
+# Every job needs the one before it: a failed test publishes nothing, and a version
+# that npm does not serve never reaches a marketplace channel.
+#
+# The tag must be pushed by a person (`npm run release:*` does this). Tags created
+# inside a workflow with GITHUB_TOKEN do not start other workflows; use the manual run
+# below in that case.
 on:
   push:
     tags: ['v*']
-  # Finish an interrupted release for an existing tag (every step is idempotent:
-  # npm is skipped when the version exists, the GitHub Release is updated, the MCP
-  # Registry step skips a listed version, the channel only fast-forwards).
+  # Finish an interrupted release for an existing tag. Every step is idempotent: npm is
+  # skipped when the version exists (and the published tarball is what gets tested), the
+  # GitHub Release is updated, channels only fast-forward, the registry skips listed
+  # versions. All jobs use the SHA the tag points at, never the branch this was run from.
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing release tag, e.g. v0.3.0'
+        description: 'Existing release tag, e.g. v0.4.0'
         required: true
         type: string
+      dry_run:
+        description: 'Only resolve the tag and run the full test matrix on it; publish nothing'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,16 +48,22 @@ env:
   TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  verify:
-    name: Version consistency
+  resolve:
+    name: Resolve tag and versions
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      sha: ${{ steps.meta.outputs.sha }}
+      name: ${{ steps.meta.outputs.name }}
       version: ${{ steps.meta.outputs.version }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
       npm_tag: ${{ steps.meta.outputs.npm_tag }}
       channel: ${{ steps.meta.outputs.channel }}
-      sha: ${{ steps.meta.outputs.sha }}
     steps:
+      - name: Tag format
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::'$TAG' is not a release tag (vX.Y.Z or vX.Y.Z-beta.N)"; exit 1; }
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ env.TAG }}
@@ -46,127 +71,163 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Tag matches package.json, plugins, marketplace and CHANGELOG
-        run: node scripts/version-sync.mjs --check --tag "${TAG}"
+      - name: Tag matches package.json, plugins, marketplace, server.json and CHANGELOG
+        run: node scripts/version-sync.mjs --check --tag "$TAG"
       - name: Tagged commit is on main
         run: |
           git fetch --no-tags origin main
           git merge-base --is-ancestor HEAD origin/main || { echo "::error::Tag $TAG is not on main"; exit 1; }
       - id: meta
         run: |
+          sha=$(git rev-parse "refs/tags/$TAG^{commit}")
+          test "$sha" = "$(git rev-parse HEAD)" || { echo "::error::checkout is not the tagged commit"; exit 1; }
           version="${TAG#v}"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          if [[ "$version" == *-* ]]; then
-            echo "prerelease=true" >> "$GITHUB_OUTPUT"; echo "npm_tag=beta" >> "$GITHUB_OUTPUT"; echo "channel=beta" >> "$GITHUB_OUTPUT"
-          else
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"; echo "npm_tag=latest" >> "$GITHUB_OUTPUT"; echo "channel=stable" >> "$GITHUB_OUTPUT"
-          fi
+          {
+            echo "tag=$TAG"
+            echo "sha=$sha"
+            echo "name=$(node -p "require('./package.json').name")"
+            echo "version=$version"
+            if [[ "$version" == *-* ]]; then
+              echo "prerelease=true"; echo "npm_tag=beta"; echo "channel=beta"
+            else
+              echo "prerelease=false"; echo "npm_tag=latest"; echo "channel=stable"
+            fi
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing \`$TAG\` = commit \`$sha\`${{ inputs.dry_run && ' (dry run: test only, nothing is published)' || '' }}" >> "$GITHUB_STEP_SUMMARY"
 
-  test:
-    name: Full test suite
-    needs: verify
-    uses: ./.github/workflows/ci.yml
+  full-ci:
+    name: Full CI
+    needs: resolve
+    uses: ./.github/workflows/full-ci.yml
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+      release_version: ${{ needs.resolve.outputs.version }}
 
-  publish:
-    name: Publish
-    needs: [verify, test]
+  publish-npm:
+    name: Publish to npm
+    needs: [resolve, full-ci]
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: release
     permissions:
-      contents: write   # GitHub Release + channel branch
+      contents: read
       id-token: write   # npm trusted publishing / provenance
     env:
-      VERSION: ${{ needs.verify.outputs.version }}
-      NPM_TAG: ${{ needs.verify.outputs.npm_tag }}
-      CHANNEL: ${{ needs.verify.outputs.channel }}
-      TAG_SHA: ${{ needs.verify.outputs.sha }}
+      TAG_SHA: ${{ needs.resolve.outputs.sha }}
+      TESTED_SHA: ${{ needs.full-ci.outputs.sha }}
+      TARBALL: release/${{ needs.full-ci.outputs.tarball }}
+      NAME: ${{ needs.resolve.outputs.name }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+      NPM_TAG: ${{ needs.resolve.outputs.npm_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.TAG }}
-          fetch-depth: 0
+          ref: ${{ needs.resolve.outputs.sha }}
+      - name: The tag still points at the tested commit
+        run: |
+          test "$TESTED_SHA" = "$TAG_SHA" || { echo "::error::tested $TESTED_SHA but the tag is $TAG_SHA"; exit 1; }
+          remote=$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)
+          [ -n "$remote" ] || remote=$(git ls-remote origin "refs/tags/$TAG" | cut -f1)
+          test "$remote" = "$TAG_SHA" || { echo "::error::$TAG now points at $remote, tested $TAG_SHA. Re-run the release."; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
       - name: npm with trusted publishing support
         run: npm install -g npm@11
-      - run: npm ci
-      - run: npx playwright-core install --with-deps chromium
-
-      - name: Build artifacts
-        run: |
-          mkdir -p release
-          name=$(node -p "require('./package.json').name")
-          if npm view "$name@$VERSION" version >/dev/null 2>&1; then
-            # Already published (e.g. a manual first release): attach the exact npm tarball,
-            # so SHA256SUMS matches what users install, instead of a rebuild.
-            npm pack "$name@$VERSION" --pack-destination release
-            # Older check-package.mjs versions list files from the working tree: build it.
-            npm run build
-          else
-            npm pack --pack-destination release
-          fi
-          tarball="release/$(ls release | grep '\.tgz$')"
-          node scripts/check-package.mjs --tarball "$tarball"
-          (cd plugins && zip -qr "../release/shotluma-design-plugin-${VERSION}.zip" shotluma-design)
-          (cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS)
-
-      - name: Publish to npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-package
+          path: release
+      - name: Artifact integrity
+        run: (cd release && sha256sum -c SHA256SUMS) && ls -l release
+      - name: Publish the tested tarball
         env:
           # Optional: only needed until trusted publishing is configured on npmjs.com.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          name=$(node -p "require('./package.json').name")
-          if npm view "$name@$VERSION" version >/dev/null 2>&1; then
-            echo "$name@$VERSION is already on npm; skipping publish."
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME@$VERSION is already on npm; skipping publish."
           else
             # "./" is required: a bare "release/x.tgz" is read as GitHub shorthand owner/repo.
-            npm publish ./release/*.tgz --access public --provenance --tag "$NPM_TAG"
+            npm publish "./$TARBALL" --access public --provenance --tag "$NPM_TAG"
           fi
 
-      - name: Wait until the version is installable
+  verify-npm:
+    name: Verify npm install
+    needs: [resolve, full-ci, publish-npm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TARBALL: release/${{ needs.full-ci.outputs.tarball }}
+      NAME: ${{ needs.resolve.outputs.name }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-package
+          path: release
+      - name: The registry serves the tarball that was tested
         run: |
-          name=$(node -p "require('./package.json').name")
           for i in $(seq 1 30); do
-            if npm view "$name@$VERSION" version >/dev/null 2>&1; then break; fi
+            if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then break; fi
             echo "waiting for registry ($i)"; sleep 10
           done
+          published=$(npm view "$NAME@$VERSION" dist.integrity)
+          tested="sha512-$(openssl dgst -sha512 -binary "$TARBALL" | base64 -w0)"
+          if [ "$published" != "$tested" ]; then
+            echo "::error::npm serves a different $NAME@$VERSION tarball ($published) than the one tested ($tested). Re-run the release: it then tests the published tarball."
+            exit 1
+          fi
+          echo "npm integrity matches the tested tarball: $published"
+      - name: npx installs the version from the public registry
+        run: |
           dir=$(mktemp -d) && cd "$dir"
           # `npm view` can see a new version before every registry/CDN node serves it to installs
-          # (0.3.0 hit ETARGET here once), so retry the real install for a few minutes.
+          # (0.3.0 hit ETARGET once), so retry the real install for a few minutes.
           got=""
           for i in $(seq 1 12); do
-            got=$(npx -y "$name@$VERSION" --version 2>/dev/null || true)
+            got=$(npx -y "$NAME@$VERSION" --version 2>/dev/null || true)
             if [ "$got" = "$VERSION" ]; then break; fi
             echo "install not available yet ($i)"; sleep 15
           done
-          test "$got" = "$VERSION" || { echo "::error::npx $name@$VERSION reported '$got'"; exit 1; }
-          echo "npx $name@$VERSION OK"
+          test "$got" = "$VERSION" || { echo "::error::npx $NAME@$VERSION reported '$got'"; exit 1; }
+          echo "npx $NAME@$VERSION OK" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish to the official MCP Registry
-        # Metadata only (server.json); the registry verifies npm ownership via package.json "mcpName".
-        env:
-          MCP_PUBLISHER_VERSION: v1.8.1
-        run: |
-          server=$(node -p "require('./server.json').name")
-          if curl -fsS "https://registry.modelcontextprotocol.io/v0.1/servers?search=$server" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const v=process.env.VERSION;const list=(JSON.parse(s).servers||[]).map(e=>(e.server||e).version);process.exit(list.includes(v)?0:1)})"; then
-            echo "$server $VERSION is already in the MCP Registry; skipping."
-            exit 0
-          fi
-          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
-          ./mcp-publisher validate
-          ./mcp-publisher login github-oidc
-          ./mcp-publisher publish
-
+  github-release:
+    name: GitHub Release
+    needs: [resolve, verify-npm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+      CHANNEL: ${{ needs.resolve.outputs.channel }}
+      PRERELEASE: ${{ needs.resolve.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-package
+          path: release
+      - name: Artifact integrity
+        run: (cd release && sha256sum -c SHA256SUMS)
       - name: Release notes from CHANGELOG
         run: |
+          notes="$RUNNER_TEMP/NOTES.md"
           awk -v v="$VERSION" '
             $0 ~ "^## \\[" v "\\]" { on=1; next }
             on && /^## \[/ { exit }
             on { print }
-          ' CHANGELOG.md > release/NOTES.md
+          ' CHANGELOG.md > "$notes"
           {
             echo
             echo "### Install / update"
@@ -175,27 +236,67 @@ jobs:
             echo "- Standalone MCP: \`npx -y shotluma-design-mcp@${VERSION}\`"
             echo
             echo "Verify downloads with \`sha256sum -c SHA256SUMS\`."
-          } >> release/NOTES.md
-          cat release/NOTES.md
-
-      - name: GitHub Release
+          } >> "$notes"
+          cat "$notes"
+      - name: Create or update the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=""
-          [ "${{ needs.verify.outputs.prerelease }}" = "true" ] && flags="--prerelease"
-          gh release view "$TAG" >/dev/null 2>&1 \
-            && gh release upload "$TAG" release/*.tgz release/*.zip release/SHA256SUMS --clobber \
-            || gh release create "$TAG" release/*.tgz release/*.zip release/SHA256SUMS \
-                 --title "ShotLuma Design $TAG" --notes-file release/NOTES.md $flags
+          assets=(release/*.tgz release/*.zip release/SHA256SUMS)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            flags=(--verify-tag --title "ShotLuma Design $TAG" --notes-file "$RUNNER_TEMP/NOTES.md")
+            if [ "$PRERELEASE" = "true" ]; then
+              flags+=(--prerelease)
+            else
+              # Retrying an older tag must not take "Latest" from a newer release.
+              newest=$(git tag -l 'v*' | grep -v -- '-' | sort -V | tail -n1)
+              [ "$newest" = "$TAG" ] || flags+=(--latest=false)
+            fi
+            gh release create "$TAG" "${assets[@]}" "${flags[@]}"
+          fi
 
-      - name: Move marketplace channel branch
+  channels:
+    name: Sync stable / beta
+    needs: [resolve, github-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # stable / beta branches
+    env:
+      TAG_SHA: ${{ needs.resolve.outputs.sha }}
+      CHANNEL: ${{ needs.resolve.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          fetch-depth: 0
+      - name: Fast-forward the marketplace channel
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Fast-forward only: a non-fast-forward means someone moved the channel by hand
           # (e.g. a rollback); resolve that deliberately instead of overwriting it.
-          git push origin "${TAG_SHA}:refs/heads/${CHANNEL}"
+          move() {
+            local branch=$1
+            if git fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null \
+               && git merge-base --is-ancestor "$TAG_SHA" "origin/$branch"; then
+              echo "$branch already contains $TAG ($TAG_SHA); unchanged."
+              return 0
+            fi
+            git push origin "$TAG_SHA:refs/heads/$branch"
+            echo "$branch -> $TAG ($TAG_SHA)" >> "$GITHUB_STEP_SUMMARY"
+          }
+          move "$CHANNEL"
           if [ "$CHANNEL" = "stable" ]; then
-            git push origin "${TAG_SHA}:refs/heads/beta" || echo "::warning::beta branch not fast-forwarded to $TAG"
+            move beta || echo "::warning::beta branch not fast-forwarded to $TAG"
           fi
+
+  mcp-registry:
+    name: MCP Registry (non-blocking)
+    needs: [resolve, verify-npm]
+    permissions:
+      contents: read
+      id-token: write   # mcp-publisher login github-oidc
+    uses: ./.github/workflows/mcp-registry.yml
+    with:
+      tag: ${{ needs.resolve.outputs.tag }}

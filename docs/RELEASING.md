@@ -19,29 +19,47 @@ GitHub repo (marketplace source)                      npm registry
 - **Channels** are git branches that the marketplaces are added from: `stable` (tested releases) and `beta` (pre-releases). The release workflow moves them only after the npm version is confirmed installable. `main` may be ahead of every published version and is not a user channel.
 - **User data** never lives in the plugin or npm folders (see [file locations](REFERENCE.md#file-locations)).
 
+## Development model
+
+Trunk-based: `main` is the only development branch.
+
+- Maintainers and authorized AI agents commit **directly to `main`**; no feature branch, pull request or review wait is required. External contributors fork and open pull requests as usual.
+- Never force-push `main` and never overwrite other people's commits (`git pull --rebase`, then push). The repository ruleset blocks force pushes and deletion of `main`.
+- `stable` and `beta` are user distribution channels moved only by the Release workflow, never development branches.
+- Ordinary commits never release. A release happens only when a maintainer runs `npm run release:*` (below). Agent rules: [AGENTS.md](../AGENTS.md).
+
+## CI
+
+| Workflow | Runs on | What |
+|---|---|---|
+| [`ci.yml`](../.github/workflows/ci.yml) | every push to `main`, every pull request (forks included) | one Ubuntu + Node 22 job: `typecheck`, `check:version`, `check:plugin`, `test:unit`. No browser, no build. A newer commit cancels the outdated run on the same branch / PR |
+| [`full-ci.yml`](../.github/workflows/full-ci.yml) | once per release (called by `release.yml`), or by hand: `gh workflow run full-ci.yml [-f ref=<sha>]` | builds and packs **once**, then Windows / macOS / Linux (Node 22) + Linux Node 20 run unit, rendering pixel fidelity, MCP stdio, CLI doctor and a clean install of that exact tarball driven over stdio MCP |
+| [`release.yml`](../.github/workflows/release.yml) | a pushed `v*` tag, or by hand for an existing tag | see below |
+| [`mcp-registry.yml`](../.github/workflows/mcp-registry.yml) | called by `release.yml`, or by hand: `gh workflow run mcp-registry.yml -f tag=vX.Y.Z` | official MCP Registry listing |
+
 ## Single version source
 
 `package.json` → `version` is the only place a version is edited. `scripts/version-sync.mjs` copies it into:
 
 | File | Field |
 |---|---|
-| `plugins/shotluma-design/.codex-plugin/plugin.json` | `version` |
-| `plugins/shotluma-design/.claude-plugin/plugin.json` | `version` |
-| `plugins/shotluma-design/.mcp.json` | `shotluma-design-mcp@<version>` |
-| `plugins/shotluma-design/skills/*/SKILL.md` | `shotluma-design-mcp@<version>` in commands |
-| `README.md`, `README.zh-CN.md` | `shotluma-design-mcp@<version>` in commands |
+| `plugins/shotluma-design/.codex-plugin/plugin.json` | `version` (Codex) |
+| `plugins/shotluma-design/.claude-plugin/plugin.json` | `version` (Claude Code) |
+| `plugins/shotluma-design/.mcp.json` | `shotluma-design-mcp@<version>` (MCP) |
+| `plugins/shotluma-design/skills/*/SKILL.md` | `shotluma-design-mcp@<version>` in commands (Skills) |
 | `.claude-plugin/marketplace.json` | plugin entry `version` |
+| `server.json` | `version`, npm package `version` (MCP Registry) |
+| `README.md`, `README.zh-CN.md`, `INSTALL.md`, `llms.txt`, `docs/INSTALL-CLIENTS.md` | `shotluma-design-mcp@<version>` in commands |
 
-The MCP server (`initialize` → `serverInfo.version`, `get_server_info`) and the CLI (`--version`) read `package.json` at runtime. The Codex marketplace has no version field. `npm version` runs the sync automatically (the `version` lifecycle script). `npm run check:version` fails when anything is out of sync, or when `CHANGELOG.md` has no section for the version; the release workflow also checks that the tag equals the version.
+The MCP server (`initialize` → `serverInfo.version`, `get_server_info`) and the CLI (`--version`) read `package.json` at runtime. The Codex marketplace has no version field. `npm run check:version` fails when anything is out of sync, or when `CHANGELOG.md` has no section for the version; the release workflow also checks that the tag equals the version.
 
 ## Everyday commands
 
 ```bash
 npm ci
+npm run typecheck && npm run check:version && npm run check:plugin && npm run test:unit   # = ci.yml
 npm run build              # declarations (tsc) + bundled runtime (esbuild)
 npm test                   # unit + rendering fidelity + MCP stdio (needs a browser and a build)
-npm run check:version
-npm run check:plugin       # manifests, marketplaces, portable paths, skills
 npm run test:package       # npm pack → clean install → stdio MCP → render/export self-test
 node scripts/e2e/plugin-lifecycle.mjs --claude <path to claude>   # real Claude Code install/update/uninstall rehearsal
 ```
@@ -50,35 +68,60 @@ node scripts/e2e/plugin-lifecycle.mjs --claude <path to claude>   # real Claude 
 
 ## One-time setup (maintainer)
 
-1. **npm account.** Sign in to your personal npm account and verify your email. The public package name is `shotluma-design-mcp`; it does not need an npm organization. Check name availability before the first publish.
-2. **First publish.** Trusted publishing can only be configured for a package that already exists. Either publish 0.2.0 once by hand (`npm ci && npm run build && npm run test:package && npm publish --access public`), or add a granular npm automation token as the repository secret `NPM_TOKEN` and let the workflow publish.
-3. **Trusted publishing (recommended).** On npmjs.com → package settings → *Trusted publishers* → GitHub Actions: repository `Aana11/shotluma-design-mcp`, workflow `release.yml`, environment `release`. Then delete the `NPM_TOKEN` secret. The workflow already requests `id-token: write` and publishes with `--provenance`.
-4. **GitHub environment.** Create the environment `release` (Settings → Environments). Optionally add required reviewers so every publish needs a manual approval.
-5. **Channel branches.** The first stable release creates `stable` and `beta`. If you protect them, allow `github-actions[bot]` to push.
+1. **npm account.** Sign in to your personal npm account and verify your email. The public package name is `shotluma-design-mcp`; it does not need an npm organization.
+2. **Trusted publishing.** On npmjs.com → package settings → *Trusted publishers* → GitHub Actions: repository `Aana11/shotluma-design-mcp`, workflow `release.yml`, environment `release`. The `publish-npm` job requests `id-token: write` and publishes with `--provenance`. A repository secret `NPM_TOKEN` is only a fallback until trusted publishing is configured; delete it afterwards.
+3. **GitHub environment.** The environment `release` guards the `publish-npm` job. Optionally add required reviewers so every publish needs a manual approval (everything after npm waits for it).
+4. **Ruleset for `main`.** Keep only "Restrict deletions" and "Block force pushes". Do not require pull requests or status checks on `main`: they block direct commits (a status check cannot pass before the commit is pushed).
+5. **Channel branches.** The first stable release creates `stable` and `beta`. If you protect them, allow `github-actions[bot]` to push (fast-forward).
 
 ## Releasing a version
 
+Only when a release is explicitly wanted. On an up-to-date, clean `main`, with the changes listed under `## [Unreleased]` in `CHANGELOG.md`:
+
 ```bash
-git switch main && git pull
-# 1. Move the notes from [Unreleased] to a new section in CHANGELOG.md:  ## [0.3.0] - YYYY-MM-DD
-git commit -am "docs: changelog for 0.3.0"
-# 2. Bump, sync every manifest, commit and tag (vX.Y.Z)
-npm version minor          # or patch / major / prerelease --preid beta  (e.g. 0.3.0-beta.0)
-# 3. Publish
-git push origin main --follow-tags
+npm run release:patch      # 0.4.0 → 0.4.1
+npm run release:minor      # 0.4.0 → 0.5.0
+npm run release:major      # 0.4.0 → 1.0.0
+npm run release:beta       # 0.4.0 → 0.4.1-beta.0, then -beta.1 …
+npm run release:patch -- --dry-run    # check everything, change nothing
 ```
 
-The tag starts `.github/workflows/release.yml`:
+[`scripts/release.mjs`](../scripts/release.mjs):
 
-1. version consistency (tag = package = manifests = marketplace = CHANGELOG) and the tag is on `main`;
-2. full CI matrix (Windows, macOS, Linux; unit, rendering fidelity, MCP stdio, package);
-3. `npm pack`, release-artifact check of the exact tarball, plugin zip, `SHA256SUMS`;
-4. `npm publish --provenance` with dist-tag `latest` (or `beta` for `-beta.N`); skipped if already published, so the workflow can be re-run;
-5. waits until `npx shotluma-design-mcp@X.Y.Z --version` works from the public registry;
-6. GitHub Release with the CHANGELOG section as notes (marked pre-release for betas);
-7. fast-forwards `stable` (and `beta`), or only `beta` for pre-releases. Users see the update only from this step on.
+1. checks: on `main`, clean working tree, identical to `origin/main` (unpushed commits must go through CI first), the tag does not exist yet;
+2. checks `CHANGELOG.md`: `[Unreleased]` must have entries (or a `## [X.Y.Z]` section must already exist);
+3. runs the CI checks locally (`typecheck`, `check:version`, `check:plugin`, `test:unit`; `--skip-checks` skips them);
+4. asks for confirmation (`--yes` skips it; required without a terminal);
+5. bumps `package.json` / `package-lock.json`, moves `[Unreleased]` to `## [X.Y.Z] - date` (with compare links) and runs `version-sync.mjs` for Codex, Claude Code, `.mcp.json`, Skills, marketplace and `server.json`;
+6. commits `chore(release): X.Y.Z`, creates the annotated tag `vX.Y.Z`, and pushes `main` and the tag together (`git push --atomic`);
+7. waits up to a minute for the Release workflow run of that commit and prints its URL (needs `gh`); otherwise prints the manual start command.
 
-If a step fails, nothing after it happens: in particular, a version that is not installable from npm never reaches a marketplace channel.
+`--no-push` stops after the local commit and tag. If anything fails before the commit, the script reverts its own edits.
+
+The tag is pushed with the maintainer's git credentials, and that push is what starts `release.yml`. A tag created inside a workflow with `GITHUB_TOKEN` does **not** start other workflows; in that case start the release by hand: `gh workflow run release.yml -f tag=vX.Y.Z`.
+
+### What the Release workflow does
+
+All jobs work on the commit SHA that the tag points at, resolved once in the first job, including manual runs started from `main` for an older tag.
+
+| Job | Needs | What |
+|---|---|---|
+| `resolve` | | tag format; tag = package = manifests = `server.json` = CHANGELOG; tag is on `main`; tag → SHA |
+| `full-ci` | resolve | `full-ci.yml` on that SHA, once: build + `npm pack` once, then the cross-platform matrix tests that tarball (rendering fidelity, MCP stdio, CLI doctor, clean install). Uploads the tarball, plugin zip and `SHA256SUMS` |
+| `publish-npm` | full-ci | (environment `release`) checks that the tag still points at the tested SHA and the artifact checksums, then `npm publish` of **the tested tarball** with `--provenance`, dist-tag `latest` (or `beta` for `-beta.N`); skipped if the version is already on npm |
+| `verify-npm` | publish-npm | npm's `dist.integrity` equals the tested tarball, and `npx shotluma-design-mcp@X.Y.Z --version` works from the public registry (retried for a few minutes) |
+| `github-release` | verify-npm | GitHub Release with the CHANGELOG section as notes and the same tarball, plugin zip and `SHA256SUMS` (pre-release for betas; an older tag never takes "Latest") |
+| `channels` | github-release | fast-forwards `stable` (and `beta`), or only `beta` for pre-releases. Users see the update only from here on |
+| `mcp-registry` | verify-npm | official MCP Registry listing (`mcp-registry.yml`). **Non-blocking**: nothing waits for it. If the registry is down the job fails with a retry hint; npm, the Release and the channels are unaffected |
+
+A failed test publishes nothing; a version that npm does not serve (or serves with different bytes) never reaches a GitHub Release or a marketplace channel.
+
+### Retrying and recovering
+
+- **Re-run failed jobs** in the Actions UI re-runs only what failed (and what depends on it), with the artifacts of the same run.
+- **Finish an interrupted release** (new run): `gh workflow run release.yml -f tag=vX.Y.Z`. It tests the tag's SHA, not `main`. If the version is already on npm, the full matrix tests the published tarball; npm publish is skipped, the GitHub Release is updated, channels that already contain the tag are left alone.
+- **Rehearse without publishing**: `gh workflow run release.yml -f tag=vX.Y.Z -f dry_run=true` runs `resolve` and the full matrix only.
+- **MCP Registry only**: `gh workflow run mcp-registry.yml -f tag=vX.Y.Z` (skips if already listed; needs the version on npm).
 
 ## Rollback
 

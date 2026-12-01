@@ -1,23 +1,30 @@
 name: CI
 
+# Lightweight checks for every push to main and every pull request (including PRs
+# from forks: no secrets are used). One Ubuntu + Node 22 job, no browser, no build.
+#
+# The full cross-platform suite (rendering fidelity, MCP stdio, CLI doctor, package
+# install on Windows/macOS/Linux) lives in full-ci.yml and runs once per release
+# (release.yml), or on demand: `gh workflow run full-ci.yml`.
 on:
   pull_request:
   push:
     branches: [main]
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
 
+# A newer commit on the same branch / PR cancels the outdated run.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   checks:
-    name: Manifests, versions, types
+    name: Checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,48 +34,9 @@ jobs:
       - run: npm ci
       - name: Type check
         run: npm run typecheck
-      - name: Version consistency (package, plugins, .mcp.json, skills, marketplace, CHANGELOG)
+      - name: Version consistency (package, plugins, .mcp.json, skills, marketplace, server.json, CHANGELOG)
         run: npm run check:version
       - name: Plugin manifest and marketplace validation
         run: npm run check:plugin
-      - name: Claude Code plugin validator
-        run: |
-          npx -y @anthropic-ai/claude-code@latest plugin validate .
-          npx -y @anthropic-ai/claude-code@latest plugin validate plugins/shotluma-design
-        # Advisory: the external validator may change between releases; check:plugin above is the gate.
-        continue-on-error: true
-
-  test:
-    name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
-    needs: checks
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [22]
-        include:
-          - os: ubuntu-latest
-            node: 20
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci
-      - name: Fonts (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk fonts-dejavu-core
-      - name: Chromium (Playwright cache)
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then npx playwright-core install --with-deps chromium; else npx playwright-core install chromium; fi
-      - name: Build
-        run: npm run build
-      - name: Unit, rendering fidelity and MCP stdio tests
-        run: npm test
-      - name: CLI doctor (render + PNG export self-test)
-        run: node dist/cli.js doctor
-      - name: npm package integrity (pack, clean install, stdio MCP, self-test)
-        run: node scripts/check-package.mjs
+      - name: Unit tests
+        run: npm run test:unit

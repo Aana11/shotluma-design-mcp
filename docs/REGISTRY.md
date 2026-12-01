@@ -27,7 +27,7 @@ mcp-publisher publish
 curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Aana11/shotluma-design-mcp"
 ```
 
-The release workflow can do this automatically after the npm publish with GitHub OIDC (`mcp-publisher login github-oidc`, `id-token: write`). That step is included in [`.github/workflows/release.yml`](../.github/workflows/release.yml) and runs only on a version tag. The namespace check is case-sensitive in some registry versions. If `publish` rejects the name, compare it with the login that `mcp-publisher login` reports.
+The release workflow can do this automatically after the npm publish with GitHub OIDC (`mcp-publisher login github-oidc`, `id-token: write`). That step is [`.github/workflows/mcp-registry.yml`](../.github/workflows/mcp-registry.yml): `release.yml` calls it after the npm version is verified installable, nothing else waits for it, and it can be retried on its own with `gh workflow run mcp-registry.yml -f tag=vX.Y.Z`. The namespace check is case-sensitive in some registry versions. If `publish` rejects the name, compare it with the login that `mcp-publisher login` reports.
 
 `npm run check:version` keeps `server.json` (`version`, `packages[].version`), `package.json`, the plugin manifests and both marketplaces on the same version, and checks that `mcpName` equals the `server.json` name and that the description has at most 100 characters.
 

@@ -1,0 +1,185 @@
+name: Full CI
+
+# The complete cross-platform suite. Called once by release.yml for the exact tagged
+# commit, or run by hand before a release:  gh workflow run full-ci.yml [-f ref=<sha>]
+#
+#   build (Ubuntu, once): type check, versions, plugin manifests, build, npm pack,
+#         plugin zip, SHA256SUMS. Uploads two artifacts:
+#           release-package  the npm tarball, plugin zip and SHA256SUMS that release.yml
+#                            publishes unchanged
+#           dist             the dist/ folder extracted from that tarball, so the tests
+#                            below run the bits that ship, not a second build
+#   test  (Windows, macOS, Linux; Node 22, plus Node 20 on Linux): unit, rendering
+#         fidelity (screenshot pixels), MCP stdio, CLI doctor, and a clean install of the
+#         release tarball driven over stdio MCP with a render/export self-test.
+#
+# With release_version set and that version already on npm (a retried release), the
+# published tarball is downloaded and tested instead of a fresh pack, so what is
+# verified is always what users install.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit SHA to test (release.yml passes the SHA the tag points at)
+        required: true
+        type: string
+      release_version:
+        description: Version being released; reuse the npm tarball if it is already published
+        required: false
+        type: string
+        default: ''
+    outputs:
+      sha:
+        description: The commit that was built and tested
+        value: ${{ jobs.build.outputs.sha }}
+      tarball:
+        description: File name of the npm tarball inside the release-package artifact
+        value: ${{ jobs.build.outputs.tarball }}
+      source:
+        description: "'build' (packed from this commit) or 'npm' (the already published tarball)"
+        value: ${{ jobs.build.outputs.source }}
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit SHA, branch or tag (empty = the selected branch head)
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+      tarball: ${{ steps.pack.outputs.tarball }}
+      source: ${{ steps.pack.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Resolve the commit
+        id: sha
+        env:
+          WANT: ${{ inputs.ref || github.sha }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          if [[ "$WANT" =~ ^[0-9a-f]{40}$ ]] && [ "$sha" != "$WANT" ]; then
+            echo "::error::checked out $sha, expected $WANT"; exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Testing commit \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Version consistency
+        run: npm run check:version
+      - name: Plugin manifest and marketplace validation
+        run: npm run check:plugin
+      - name: Claude Code plugin validator (advisory)
+        # The external validator may change between releases; check:plugin above is the gate.
+        continue-on-error: true
+        run: |
+          npx -y @anthropic-ai/claude-code@latest plugin validate .
+          npx -y @anthropic-ai/claude-code@latest plugin validate plugins/shotluma-design
+      - name: Build
+        run: npm run build
+      - name: Pack the release artifacts
+        id: pack
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          mkdir -p release
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if [ -n "$RELEASE_VERSION" ] && [ "$RELEASE_VERSION" != "$version" ]; then
+            echo "::error::release_version $RELEASE_VERSION does not match package.json $version"; exit 1
+          fi
+          if [ -n "$RELEASE_VERSION" ] && npm view "$name@$RELEASE_VERSION" version >/dev/null 2>&1; then
+            # Retried release: npm already has this version. Test exactly what users install.
+            npm pack "$name@$RELEASE_VERSION" --pack-destination release
+            echo "source=npm" >> "$GITHUB_OUTPUT"
+            echo "Package: the published \`$name@$RELEASE_VERSION\` tarball from npm" >> "$GITHUB_STEP_SUMMARY"
+          else
+            # dist/ was built above; --ignore-scripts skips the prepack rebuild.
+            npm pack --ignore-scripts --pack-destination release
+            echo "source=build" >> "$GITHUB_OUTPUT"
+            echo "Package: packed from this commit" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          tarball=$(cd release && ls *.tgz)
+          packed=$(tar -xzOf "release/$tarball" package/package.json | node -e "const p=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(p.name+'@'+p.version)")
+          test "$packed" = "$name@$version" || { echo "::error::tarball contains $packed, expected $name@$version"; exit 1; }
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          # The test matrix runs the dist/ inside the tarball: the bits that ship.
+          rm -rf dist unpacked && mkdir unpacked
+          tar -xzf "release/$tarball" -C unpacked
+          mv unpacked/package/dist dist && rm -rf unpacked
+          (cd plugins && zip -qr "../release/shotluma-design-plugin-${version}.zip" shotluma-design)
+          (cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-package
+          path: release/
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  test:
+    name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22]
+        include:
+          - os: ubuntu-latest
+            node: 20
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - name: Fonts (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk fonts-dejavu-core
+      - name: Chromium (Playwright cache)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then npx playwright-core install --with-deps chromium; else npx playwright-core install chromium; fi
+      - name: dist/ from the release tarball (no rebuild)
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-package
+          path: release
+      - name: Unit, rendering fidelity and MCP stdio tests
+        run: npm test
+      - name: CLI doctor (render + PNG export self-test)
+        run: node dist/cli.js doctor
+      - name: Release tarball (clean install, stdio MCP, render/export self-test)
+        shell: bash
+        run: node scripts/check-package.mjs --tarball "release/${{ needs.build.outputs.tarball }}"

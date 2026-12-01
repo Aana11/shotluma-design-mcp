@@ -71,6 +71,11 @@
     "showcase": "npm run build && tsx examples/run-showcase.ts",
     "doctor": "node dist/cli.js doctor",
     "version": "node scripts/version-sync.mjs && git add plugins .claude-plugin .agents",
+    "release": "node scripts/release.mjs",
+    "release:patch": "node scripts/release.mjs patch",
+    "release:minor": "node scripts/release.mjs minor",
+    "release:major": "node scripts/release.mjs major",
+    "release:beta": "node scripts/release.mjs prerelease",
     "prepack": "npm run build",
     "gallery": "npm run build && tsx examples/gallery/build.ts",
     "test:clients": "node scripts/e2e/client-configs.mjs"
