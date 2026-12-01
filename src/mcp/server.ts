@@ -4,7 +4,7 @@
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { ASSET_PURPOSES, DEVICE_FRAMES, SCREEN_DISPLAYS, VISUAL_STYLE_IDS } from '../engine/schema.js'
+import { ART_DIRECTION_IDS, ASSET_PURPOSES, COMPOSITION_IDS, DEVICE_FRAMES, PRESENTATION_IDS, SCREEN_DISPLAYS, VISUAL_STYLE_IDS } from '../engine/schema.js'
 import { DesignError } from '../errors.js'
 import { DESIGN_GUIDELINES, OPERATIONS_REFERENCE, SERVER_INSTRUCTIONS } from '../guidelines/guidelines.js'
 import { listVisualStyles } from '../style/visual-styles.js'
@@ -13,6 +13,7 @@ import { log } from '../log.js'
 import type { DesignService } from '../service/design-service.js'
 import { serverInfo, renderSelfTest } from '../diagnostics.js'
 import { VERSION } from '../version.js'
+import { StudioServer } from '../studio/server.js'
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
 type ToolResult = { content: Content[]; isError?: boolean }
@@ -36,6 +37,20 @@ async function run(name: string, task: () => Promise<unknown> | unknown): Promis
 }
 
 const projectRef = z.string().min(1).describe('Project id returned by create_project/open_project in this session, or the project directory path.')
+const comboSchema = z.object({
+  artDirection: z.enum(ART_DIRECTION_IDS),
+  composition: z.enum(COMPOSITION_IDS).optional().describe('Default: the art direction\'s default composition.'),
+  presentation: z.enum(PRESENTATION_IDS).optional().describe('Default: the art direction\'s default presentation.'),
+  secondaryArtDirection: z.enum(ART_DIRECTION_IDS).optional().describe('Mix in the light/material of a second direction (not its structure).'),
+  visualStyles: z.array(z.enum(VISUAL_STYLE_IDS)).max(3).optional().describe('Default: the saved visual system styles.'),
+})
+const copySchema = z.object({
+  headline: z.string().max(200).optional().describe('One idea; "\\n" for intentional line breaks.'),
+  subheadline: z.string().max(300).optional(),
+  eyebrow: z.string().max(40).optional().describe('Short category/label word.'),
+  features: z.array(z.string().max(60)).max(3).optional().describe('Callout labels (feature-callout).'),
+})
+
 const pageSpec = z.object({
   id: z.string().optional(),
   name: z.string().optional(),
@@ -44,7 +59,7 @@ const pageSpec = z.object({
   background: z.record(z.string(), z.unknown()).optional().describe('Background object, e.g. {"type":"solid","color":"#ffffff"}.'),
 })
 
-export function createMcpServer(service: DesignService): McpServer {
+export function createMcpServer(service: DesignService, studio: StudioServer = new StudioServer(service)): McpServer {
   const server = new McpServer(
     { name: 'shotluma-design-mcp', version: VERSION },
     { instructions: SERVER_INSTRUCTIONS, capabilities: { logging: {} } },
@@ -125,6 +140,141 @@ export function createMcpServer(service: DesignService): McpServer {
     annotations: { readOnlyHint: true },
   }, (args) => run('list_visual_styles', () => service.listVisualStyles(args)))
 
+  server.registerTool('list_art_directions', {
+    title: 'List art directions',
+    description: 'The art-direction system: four combinable dimensions — visual style (list_visual_styles), composition (structure), art direction (space, light, material, typographic attitude: cinematic-hero, floating-layers, typography-driven, product-sculpture, feature-focus, creative-collage, future-material, neo-brutalism, continuous-story, organic-art) and presentation (device-hero, device-pair, frameless-card, card-stack, feature-callout, screen-sequence) — with principles, fit, primitives, risks and which expressions need a protection permission. Read-only.',
+    inputSchema: { detail: z.enum(['summary', 'full']).optional() },
+    annotations: { readOnlyHint: true },
+  }, (args) => run('list_art_directions', () => service.listArtDirections(args)))
+
+  server.registerTool('generate_candidates', {
+    title: 'Generate art-direction candidates',
+    description: 'Build 2–4 candidate pages for one page, each a different art-direction combination, from the SAME canvas, screenshots and copy, so the user compares expression and composition (never only color or font: two candidates may not share an art direction). Colors come from the screenshots or the saved visual system; output is ordinary editable layers. Candidates are preview pages (export skips them). Never grants anything: expressions needing tilt/perspective/crop/overlap/real corners are toned down and listed in "degraded" unless the user granted them. Then: render_preview {comparisonSheet:true} or open_studio, and manage_candidates.',
+    inputSchema: {
+      project: projectRef,
+      pageId: z.string().optional().describe('Source page: its canvas, screenshots and copy are reused.'),
+      width: z.number().int().optional(),
+      height: z.number().int().optional(),
+      assetIds: z.array(z.string()).optional().describe('Screenshots to use (default: those on pageId, else all screenshots).'),
+      text: copySchema.optional(),
+      combos: z.array(comboSchema).max(6).optional().describe('Combinations to build. Default: contrasting ones chosen from the visual system.'),
+      count: z.number().int().min(2).max(4).optional().describe('Number of automatic candidates (default 3).'),
+      rationales: z.array(z.string().max(600)).optional().describe('One short "why this fits" per combo, shown to the user.'),
+      expectedRevision: z.number().int().optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, (args) => run('generate_candidates', () => service.generateCandidates(args)))
+
+  server.registerTool('compose_series', {
+    title: 'Compose a series with one art direction',
+    description: 'Build or rebuild several pages with one art-direction combination (default: the one saved in visualSystem.art by selecting a candidate), so the series shares light, material, type and palette; offset compositions alternate sides, continuous-story slices one panorama across the pages. Existing pages listed by pageId are replaced (their layers are rebuilt); new pages are added. Never grants anything.',
+    inputSchema: {
+      project: projectRef,
+      combo: comboSchema.optional(),
+      pages: z.array(z.object({ pageId: z.string().optional(), name: z.string().max(120).optional(), assetIds: z.array(z.string()).optional(), text: copySchema.optional() })).min(1).max(20),
+      width: z.number().int().optional(),
+      height: z.number().int().optional(),
+      expectedRevision: z.number().int().optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, (args) => run('compose_series', () => service.composeSeries(args)))
+
+  server.registerTool('manage_candidates', {
+    title: 'Manage art-direction candidates',
+    description: 'Candidates are pages made by generate_candidates. list: rounds with status, combination, rationale and degraded notes. select: record the chosen one (others stay for reference), save its combination to visualSystem.art (confirmed when by "user") — use it after the user chose, quoting them in note. reject. promote: turn a candidate into a normal exportable page (replaceSource true takes the source page\'s place). mix: build a new candidate combining dimensions of existing ones, e.g. {from:[A,B], composition:A, artDirection:B} or secondaryArtDirection:B for B\'s light/material. remove: delete candidate pages (by round/status/pageId). Selections persist in the project, so later calls and other clients see them.',
+    inputSchema: {
+      project: projectRef,
+      action: z.enum(['list', 'select', 'reject', 'promote', 'remove', 'mix']),
+      pageId: z.string().optional(),
+      round: z.string().optional(),
+      status: z.enum(['proposed', 'rejected', 'selected']).optional().describe('remove: only candidates with this status.'),
+      note: z.string().max(600).optional().describe('The user\'s words or your reason.'),
+      by: z.enum(['user', 'ai']).optional().describe('"user" when this records the user\'s own choice (default ai).'),
+      replaceSource: z.boolean().optional(),
+      mix: z.object({
+        from: z.array(z.string()).min(1).max(4).describe('Candidate page ids to combine.'),
+        composition: z.string().optional().describe('Candidate page id (take its composition) or a composition id.'),
+        artDirection: z.string().optional(),
+        presentation: z.string().optional(),
+        secondaryArtDirection: z.string().optional(),
+      }).optional(),
+      expectedRevision: z.number().int().optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, (args) => run('manage_candidates', () => service.manageCandidates(args)))
+
+  server.registerTool('manage_history', {
+    title: 'Version history, undo and restore',
+    description: 'Every saved change (by the assistant or by the user in Studio) is a revision with a snapshot. list: newest first with who changed what. undo / redo: step back or forward. restore {revision}: bring back an earlier version. These never delete history: they save the earlier state as a new revision. Asset permissions are not rolled back. Use expectedRevision to avoid undoing someone else\'s newer change.',
+    inputSchema: {
+      project: projectRef,
+      action: z.enum(['list', 'undo', 'redo', 'restore']),
+      revision: z.number().int().optional(),
+      expectedRevision: z.number().int().optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, (args) => run('manage_history', () => service.manageHistory(args)))
+
+  server.registerTool('get_studio_feedback', {
+    title: 'Read the user\'s Studio feedback',
+    description: 'Read what the user did in ShotLuma Studio and has not been handled yet: comments, chosen or rejected candidates, mixes ("composition of A + light of B"), adjustments, permissions, screen-display choices and "continue" hand-offs, each with the page/candidate and design revision it refers to. Persisted in the project, so it works in any client and any later session; nothing depends on the client being notified. Call it when the user says they are done in Studio (or asks you to continue). Optional waitSeconds (≤ 55) with since=collabRevision waits for the next change. Read-only.',
+    inputSchema: {
+      project: projectRef,
+      status: z.enum(['open', 'all']).optional().describe('Default open (the user\'s unhandled items).'),
+      since: z.number().int().optional().describe('collabRevision from a previous call; with waitSeconds, returns when something newer arrives.'),
+      waitSeconds: z.number().int().min(0).max(55).optional(),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (args) => run('get_studio_feedback', () => service.getStudioFeedback(args)))
+
+  server.registerTool('resolve_studio_feedback', {
+    title: 'Mark Studio feedback handled',
+    description: 'After acting on the user\'s Studio feedback, mark each item acknowledged or resolved with a short note of what you changed; Studio shows the note to the user.',
+    inputSchema: {
+      project: projectRef,
+      items: z.array(z.object({ id: z.string(), status: z.enum(['acknowledged', 'resolved']), note: z.string().max(1000).optional() })).min(1),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (args) => run('resolve_studio_feedback', () => service.resolveStudioFeedback(args)))
+
+  server.registerTool('open_studio', {
+    title: 'Open ShotLuma Studio',
+    description: 'Start (or reuse) the optional local Studio web workbench for a project and open it in the user\'s browser. Only when the user wants to look, compare, choose, adjust or comment visually. Studio runs inside this server process on 127.0.0.1 with a random port and a one-time key in the link; nothing is uploaded and it stops with this process or close_studio. Returns the link: give it to the user (if the browser did not open, they can paste it). In Studio the user can compare candidates, choose or mix them, edit copy/background/colors, choose the screenshot display with real zoomed renders, grant or revoke screenshot permissions, add notes, undo/restore versions, validate and export. Their actions are saved in the project: read them with get_studio_feedback when the user says they are done.',
+    inputSchema: {
+      project: projectRef.optional().describe('Project to show (recommended).'),
+      openBrowser: z.boolean().optional().describe('Default true. false = only return the link.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (args) => run('open_studio', async () => {
+    const result = await studio.start({ ...(args.project ? { project: args.project } : {}), ...(args.openBrowser !== undefined ? { openBrowser: args.openBrowser } : {}) })
+    return { ...result, tellTheUser: `ShotLuma Studio${result.browser.launched ? ' is opening in your browser' : ' is ready'}: ${result.url} — it runs only on this computer. When you are done, press "Continue with AI" there (or just tell me).` }
+  }))
+
+  server.registerTool('get_studio_state', {
+    title: 'Studio state',
+    description: 'Whether Studio is running (link, port, open projects) and, for a project, its design revision, history and number of unhandled user notes. Read-only.',
+    inputSchema: { project: projectRef.optional() },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (args) => run('get_studio_state', async () => {
+    const info = studio.info()
+    const project = args.project ? await service.getStudioFeedback({ project: args.project }) : undefined
+    const history = args.project ? await service.manageHistory({ project: args.project, action: 'list', limit: 5 }) : undefined
+    return {
+      running: Boolean(info),
+      ...(info ? { url: info.url, port: info.port, startedAt: info.startedAt, projects: info.projects } : {}),
+      ...(project ? { designRevision: project.designRevision, collabRevision: project.collabRevision, openNotes: project.open, handedOff: project.handedOff, selectedCandidates: project.selectedCandidates } : {}),
+      ...(history ? { history } : {}),
+    }
+  }))
+
+  server.registerTool('close_studio', {
+    title: 'Close ShotLuma Studio',
+    description: 'Stop the Studio web server started by open_studio. Saved work and notes stay in the project.',
+    inputSchema: {},
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, () => run('close_studio', async () => ({ stopped: await studio.stop() })))
+
   server.registerTool('generate_layout', {
     title: 'Generate layout variants',
     description: 'Compute one or more editable layout variants (operations for apply_operations) for a canvas and a set of screenshots. Pure geometry: no remote model, no pixel generation. Colors, fonts and device treatment come from the saved visualSystem (else brand, else neutral placeholders); composition is decided here. Placements keep protected screenshots fully visible, upright and unobstructed unless the user granted otherwise. Optionally apply a variant directly to a page.',
@@ -162,7 +312,7 @@ export function createMcpServer(service: DesignService): McpServer {
 
   server.registerTool('inspect_design', {
     title: 'Inspect design',
-    description: 'READ the design as structured data (no image file is written): layer tree in paint order with browser-measured bounds, text lines and overflow, fonts, overlaps, screenshot scale and screen display, issues. Use it to decide the next edit; pass layerIds to fetch just those layers (including their full stored spec for update_layer). To SEE the design use render_preview; to decide whether it may be exported use validate_design.',
+    description: 'READ the design as structured data (no image file is written): layer tree in paint order with browser-measured bounds, text lines and overflow, fonts, overlaps, screenshot scale and screen display, issues. Use it to decide the next edit; pass layerIds to fetch just those layers (including their full stored spec for update_layer). screenPresentation explains, for each screenshot, the requested vs drawn screen display and any alteration. To SEE the design use render_preview; to decide whether it may be exported use validate_design.',
     inputSchema: {
       project: projectRef,
       pageId: z.string().optional().describe('One page; default all pages.'),
@@ -199,9 +349,20 @@ export function createMcpServer(service: DesignService): McpServer {
     return result
   })
 
+  server.registerTool('preview_screen_display', {
+    title: 'Compare screen display modes',
+    description: 'Show the user, with real renders, what each screen display mode does to one device\'s screenshot: original vs rectangle / preserve (complete) / rounded (real corners), enlarged at the top-left corner with the hidden corner area outlined in red. Also reports the current requested and drawn mode and who chose it, whether rounded needs the cornerRadius permission, and whether the screenshot\'s corners contain content that rounded would hide. Writes one PNG sheet to previews/ and returns its path (no image content). Read-only for the design. Use it before recommending "rounded", or when the user asks what the options mean.',
+    inputSchema: {
+      project: projectRef,
+      pageId: z.string().optional(),
+      layerId: z.string().optional().describe('Device layer; default the first device with a screenshot.'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (args) => run('preview_screen_display', () => service.previewScreenDisplay(args)))
+
   server.registerTool('validate_design', {
     title: 'Validate design',
-    description: 'GATE before export: answers "may this be exported?" with exportReady and graded issues (error blocks export / warning / suggestion / info). Checks asset existence and SHA-256, protected content (stretch, crop, rotation, occlusion, opacity, with a pixel comparison against an isolated reference render), text clipping/overflow/overlap, fonts, empty zones, contrast and visual-system consistency. Slower than inspect_design; writes nothing.',
+    description: 'GATE before export: answers "may this be exported?" with exportReady and graded issues (error blocks export / warning / suggestion / info). Checks asset existence and SHA-256, protected content (stretch, crop, rotation, occlusion, opacity, with a pixel comparison against an isolated reference render), text clipping/overflow/overlap, fonts, empty zones, contrast and visual-system consistency. Also returns screenPresentation per screenshot (requested vs drawn screen display, who chose it and why, corner radius and hidden area, rotation/perspective/crop/cover/resampling, permissions, hash check) and screenDisplayNotice when something is drawn differently from what was requested — tell the user. Slower than inspect_design; writes nothing.',
     inputSchema: {
       project: projectRef,
       pageIds: z.array(z.string()).optional(),
@@ -212,7 +373,7 @@ export function createMcpServer(service: DesignService): McpServer {
 
   server.registerTool('export_design', {
     title: 'Export design',
-    description: 'Deliver the final files: exact-size PNGs, a ZIP of them, and/or a re-editable project copy. Runs the integrity gate (asset hashes, protected-pixel fidelity) first and refuses on errors. Direction-preview pages are skipped unless named in pageIds. Writes to a new timestamped folder under exports/ unless outputDir is given; never overwrites files unless overwrite is true (only when the user asked).',
+    description: 'Deliver the final files: exact-size PNGs, a ZIP of them, and/or a re-editable project copy. Runs the integrity gate (asset hashes, protected-pixel fidelity) first and refuses on errors. Direction-preview pages are skipped unless named in pageIds. Writes to a new timestamped folder under exports/ unless outputDir is given; never overwrites files unless overwrite is true (only when the user asked). Also writes shotluma-export-report.json (integrity, per-screenshot presentation and permissions, warnings); summarise its screenPresentation for the user.',
     inputSchema: {
       project: projectRef,
       pageIds: z.array(z.string()).optional().describe('Pages to export (default all).'),

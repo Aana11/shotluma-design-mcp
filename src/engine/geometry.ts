@@ -405,6 +405,7 @@ export function layerSize(layer: Layer, lookup: AssetLookup, measuredHeights?: M
     case 'text':
       return { width: layer.width, height: layer.height ?? measuredHeights?.get(layer.id) ?? estimateTextHeight(layer) }
     case 'shape':
+    case 'path':
     case 'group':
       return { width: layer.width, height: layer.height }
   }
@@ -442,12 +443,25 @@ export type FlatLayer = {
   rotation: number
   opacity: number
   visible: boolean
+  /** Pixel-altering effects on this layer or any ancestor group (blendMode, blur, mask). */
+  effects: LayerEffect[]
+}
+
+export type LayerEffect = 'blendMode' | 'blur' | 'mask'
+
+/** Effects a layer itself applies to its own pixels (and to its children for groups). */
+export function ownEffects(layer: Layer): LayerEffect[] {
+  const out: LayerEffect[] = []
+  if (layer.blendMode && layer.blendMode !== 'normal') out.push('blendMode')
+  if (layer.blur && layer.blur > 0) out.push('blur')
+  if (layer.mask) out.push('mask')
+  return out
 }
 
 /** Walks the layer tree in paint order and resolves canvas-space transforms. */
 export function flattenLayers(page: Page, lookup: AssetLookup, measuredHeights?: Map<string, number>): FlatLayer[] {
   const out: FlatLayer[] = []
-  const walk = (layers: Layer[], parent: Matrix, parentIds: string[], rotation: number, opacity: number, visible: boolean) => {
+  const walk = (layers: Layer[], parent: Matrix, parentIds: string[], rotation: number, opacity: number, visible: boolean, inherited: LayerEffect[]) => {
     for (const layer of layers) {
       const size = layerSize(layer, lookup, measuredHeights)
       const matrix = multiply(parent, layerMatrix(layer, size))
@@ -464,14 +478,15 @@ export function flattenLayers(page: Page, lookup: AssetLookup, measuredHeights?:
         rotation: rotation + layer.rotation,
         opacity: opacity * layer.opacity,
         visible: visible && layer.visible,
+        effects: [...new Set([...inherited, ...ownEffects(layer)])],
       }
       out.push(flat)
       if (layer.type === 'group') {
-        walk(layer.children, matrix, [...parentIds, layer.id], flat.rotation, flat.opacity, flat.visible)
+        walk(layer.children, matrix, [...parentIds, layer.id], flat.rotation, flat.opacity, flat.visible, flat.effects)
       }
     }
   }
-  walk(page.layers, IDENTITY, [], 0, 1, true)
+  walk(page.layers, IDENTITY, [], 0, 1, true, [])
   return out
 }
 

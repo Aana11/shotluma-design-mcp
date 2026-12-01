@@ -1,0 +1,330 @@
+{
+  "generatedAt": "2026-12-01T01:29:01.333Z",
+  "platform": "win32",
+  "products": [
+    {
+      "product": "finance",
+      "type": "Personal finance (mobile)",
+      "canvas": "1290×2796",
+      "visualStyle": "premium",
+      "candidates": [
+        {
+          "pageId": "pg_v4hoy06w",
+          "visualStyles": [
+            "premium"
+          ],
+          "composition": "hero-center",
+          "artDirection": "cinematic-hero",
+          "presentation": "device-hero",
+          "degraded": [],
+          "headlineOnThumbnailPx": 25.3
+        },
+        {
+          "pageId": "pg_lv0bebml",
+          "visualStyles": [
+            "premium"
+          ],
+          "composition": "type-grid",
+          "artDirection": "typography-driven",
+          "presentation": "device-hero",
+          "degraded": [],
+          "headlineOnThumbnailPx": 28
+        },
+        {
+          "pageId": "pg_1be8zd46",
+          "visualStyles": [
+            "premium"
+          ],
+          "composition": "layered-depth",
+          "artDirection": "floating-layers",
+          "presentation": "frameless-card",
+          "degraded": [],
+          "headlineOnThumbnailPx": 20.7
+        }
+      ],
+      "distinctArtDirections": 3,
+      "distinctCompositions": 3,
+      "candidateChecks": {
+        "exportReady": true,
+        "errors": 0,
+        "warnings": [],
+        "integrity": true,
+        "pixelChecks": 3,
+        "pixelChecksPassed": 3,
+        "screenshotsAltered": 0
+      },
+      "series": {
+        "combo": {
+          "visualStyles": [
+            "premium"
+          ],
+          "composition": "hero-center",
+          "artDirection": "cinematic-hero",
+          "presentation": "device-hero"
+        },
+        "pages": 3,
+        "sharedHeadlineFont": true,
+        "headlineOnThumbnailPx": [
+          25.3,
+          25.3,
+          25.3
+        ],
+        "checks": {
+          "exportReady": true,
+          "errors": 0,
+          "warnings": [],
+          "integrity": true,
+          "pixelChecks": 3,
+          "pixelChecksPassed": 3,
+          "screenshotsAltered": 0
+        }
+      },
+      "grantsRecorded": []
+    },
+    {
+      "product": "fitness",
+      "type": "Fitness and health (mobile)",
+      "canvas": "1080×1920",
+      "visualStyle": "playful",
+      "candidates": [
+        {
+          "pageId": "pg_t1uud710",
+          "visualStyles": [
+            "playful"
+          ],
+          "composition": "split-band",
+          "artDirection": "neo-brutalism",
+          "presentation": "device-hero",
+          "degraded": [
+            "Device kept upright: tilting a protected screenshot needs the user's rotation permission."
+          ],
+          "headlineOnThumbnailPx": 24.1
+        },
+        {
+          "pageId": "pg_vibnirwa",
+          "visualStyles": [
+            "playful"
+          ],
+          "composition": "collage-board",
+          "artDirection": "creative-collage",
+          "presentation": "frameless-card",
+          "degraded": [
+            "Card kept upright: tilting a protected screenshot needs the user's rotation permission."
+          ],
+          "headlineOnThumbnailPx": 16.8
+        },
+        {
+          "pageId": "pg_7p16wbhf",
+          "visualStyles": [
+            "playful"
+          ],
+          "composition": "offset-hero",
+          "artDirection": "organic-art",
+          "presentation": "device-hero",
+          "degraded": [],
+          "headlineOnThumbnailPx": 19.6
+        }
+      ],
+      "distinctArtDirections": 3,
+      "distinctCompositions": 3,
+      "candidateChecks": {
+        "exportReady": true,
+        "errors": 0,
+        "warnings": [],
+        "integrity": true,
+        "pixelChecks": 3,
+        "pixelChecksPassed": 3,
+        "screenshotsAltered": 0
+      },
+      "series": {
+        "combo": {
+          "visualStyles": [
+            "playful"
+          ],
+          "composition": "split-band",
+          "artDirection": "neo-brutalism",
+          "presentation": "device-hero"
+        },
+        "pages": 3,
+        "sharedHeadlineFont": true,
+        "headlineOnThumbnailPx": [
+          24.1,
+          25.3,
+          25.3
+        ],
+        "checks": {
+          "exportReady": true,
+          "errors": 0,
+          "warnings": [],
+          "integrity": true,
+          "pixelChecks": 3,
+          "pixelChecksPassed": 3,
+          "screenshotsAltered": 0
+        }
+      },
+      "grantsRecorded": []
+    },
+    {
+      "product": "reader",
+      "type": "Reading and content (mobile, CJK copy)",
+      "canvas": "1290×2796",
+      "visualStyle": "editorial",
+      "candidates": [
+        {
+          "pageId": "pg_74s6pksc",
+          "visualStyles": [
+            "editorial"
+          ],
+          "composition": "type-grid",
+          "artDirection": "typography-driven",
+          "presentation": "device-hero",
+          "degraded": [],
+          "headlineOnThumbnailPx": 36
+        },
+        {
+          "pageId": "pg_qknis1v3",
+          "visualStyles": [
+            "editorial"
+          ],
+          "composition": "collage-board",
+          "artDirection": "creative-collage",
+          "presentation": "frameless-card",
+          "degraded": [
+            "Card kept upright: tilting a protected screenshot needs the user's rotation permission."
+          ],
+          "headlineOnThumbnailPx": 25.3
+        },
+        {
+          "pageId": "pg_o6lo42ka",
+          "visualStyles": [
+            "editorial"
+          ],
+          "composition": "offset-hero",
+          "artDirection": "feature-focus",
+          "presentation": "feature-callout",
+          "degraded": [],
+          "headlineOnThumbnailPx": 25.3
+        }
+      ],
+      "distinctArtDirections": 3,
+      "distinctCompositions": 3,
+      "candidateChecks": {
+        "exportReady": true,
+        "errors": 0,
+        "warnings": [],
+        "integrity": true,
+        "pixelChecks": 3,
+        "pixelChecksPassed": 3,
+        "screenshotsAltered": 0
+      },
+      "series": {
+        "combo": {
+          "visualStyles": [
+            "editorial"
+          ],
+          "composition": "type-grid",
+          "artDirection": "typography-driven",
+          "presentation": "device-hero"
+        },
+        "pages": 3,
+        "sharedHeadlineFont": true,
+        "headlineOnThumbnailPx": [
+          36,
+          36,
+          44.2
+        ],
+        "checks": {
+          "exportReady": true,
+          "errors": 0,
+          "warnings": [],
+          "integrity": true,
+          "pixelChecks": 3,
+          "pixelChecksPassed": 3,
+          "screenshotsAltered": 0
+        }
+      },
+      "grantsRecorded": []
+    },
+    {
+      "product": "analytics",
+      "type": "B2B analytics (desktop, landscape)",
+      "canvas": "1920×1080",
+      "visualStyle": "tech",
+      "candidates": [
+        {
+          "pageId": "pg_8my29bdr",
+          "visualStyles": [
+            "tech"
+          ],
+          "composition": "diagonal",
+          "artDirection": "future-material",
+          "presentation": "device-hero",
+          "degraded": [
+            "Floating tilt skipped: perspective on a protected screenshot needs the user's permission."
+          ],
+          "headlineOnThumbnailPx": 22.3
+        },
+        {
+          "pageId": "pg_r4usxzhn",
+          "visualStyles": [
+            "tech"
+          ],
+          "composition": "offset-hero",
+          "artDirection": "feature-focus",
+          "presentation": "feature-callout",
+          "degraded": [],
+          "headlineOnThumbnailPx": 19.2
+        },
+        {
+          "pageId": "pg_gmrv8a71",
+          "visualStyles": [
+            "tech"
+          ],
+          "composition": "layered-depth",
+          "artDirection": "floating-layers",
+          "presentation": "frameless-card",
+          "degraded": [],
+          "headlineOnThumbnailPx": 17.3
+        }
+      ],
+      "distinctArtDirections": 3,
+      "distinctCompositions": 3,
+      "candidateChecks": {
+        "exportReady": true,
+        "errors": 0,
+        "warnings": [],
+        "integrity": true,
+        "pixelChecks": 3,
+        "pixelChecksPassed": 3,
+        "screenshotsAltered": 0
+      },
+      "series": {
+        "combo": {
+          "visualStyles": [
+            "tech"
+          ],
+          "composition": "diagonal",
+          "artDirection": "future-material",
+          "presentation": "device-hero"
+        },
+        "pages": 3,
+        "sharedHeadlineFont": true,
+        "headlineOnThumbnailPx": [
+          22.3,
+          24.8,
+          23.5
+        ],
+        "checks": {
+          "exportReady": true,
+          "errors": 0,
+          "warnings": [],
+          "integrity": true,
+          "pixelChecks": 3,
+          "pixelChecksPassed": 3,
+          "screenshotsAltered": 0
+        }
+      },
+      "grantsRecorded": []
+    }
+  ]
+}

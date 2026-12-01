@@ -15,6 +15,8 @@ Run it: `npx -y shotluma-design-mcp@0.3.0 serve` (pin an exact version). Claude 
 
 - [Design skill (SKILL.md)](https://github.com/Aana11/shotluma-design-mcp/blob/main/plugins/shotluma-design/skills/shotluma-design/SKILL.md): workflow, choosing a visual direction, screen display modes, screenshot protection rules.
 - [docs/REFERENCE.md](https://github.com/Aana11/shotluma-design-mcp/blob/main/docs/REFERENCE.md): all MCP tools, project format, protection model, CLI, configuration, file locations.
+- [docs/ART-DIRECTION.md](https://github.com/Aana11/shotluma-design-mcp/blob/main/docs/ART-DIRECTION.md) (0.4, in development): art directions, candidates, screenshot display decisions.
+- [docs/STUDIO.md](https://github.com/Aana11/shotluma-design-mcp/blob/main/docs/STUDIO.md) (0.4, in development): optional local workbench and the feedback hand-off.
 - Resources served by the server: `shotluma://guidelines` (design guide), `shotluma://visual-styles` (style library), `shotluma://operations` (apply_operations reference). Prompt: `design_workflow`.
 
 Workflow: `create_project` / `open_project` (find earlier work with `list_projects`) → `import_assets` → agree a visual direction (`list_visual_styles`; recommend 2–3 unless the user chose) → `apply_operations` `set_visual_system` → `generate_layout` or `apply_operations` → `render_preview` (look) → `inspect_design` (measure; `layerIds` for single layers) → `validate_design` (gate) → `export_design`.

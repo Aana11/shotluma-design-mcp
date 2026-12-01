@@ -141,17 +141,29 @@ export function validatePage(project: Project, page: Page, evidence: PageEvidenc
     }
     // Pixel evidence that no box-level check explains (e.g. a shadow cast onto the asset).
     if (report && report.occlusion.mismatchedPixels > 0 && occluders.length === 0 && !hasGrant(asset, 'occlusion')) {
+      // Shadows and blur paint beyond a layer's box; grow each later layer by that reach.
+      const reachOf = (layer: FlatLayer['layer']) => {
+        const shadows = [...(layer.shadow ? [layer.shadow] : []), ...(layer.shadows ?? [])]
+        const blur = (layer.blur ?? 0) * 2.5
+        return { dx: Math.max(0, ...shadows.map((s) => Math.abs(s.x) + s.blur + Math.abs(s.spread))) + blur, dy: Math.max(0, ...shadows.map((s) => Math.abs(s.y) + s.blur + Math.abs(s.spread))) + blur }
+      }
       const suspects = visible
-        .filter((other) => other.order > flat.order && other.layer.shadow)
+        .filter((other) => other.order > flat.order && !other.parentIds.includes(flat.layer.id))
         .filter((other) => {
-          const s = other.layer.shadow!
-          const reach = s.blur + Math.abs(s.spread)
+          const { dx, dy } = reachOf(other.layer)
+          if (dx === 0 && dy === 0) return false
           const b = other.bounds
-          const grown = rectCorners({ x: b.x + Math.min(0, s.x) - reach, y: b.y + Math.min(0, s.y) - reach, width: b.width + Math.abs(s.x) + 2 * reach, height: b.height + Math.abs(s.y) + 2 * reach })
-          return intersectionArea(grown, polygon) > 0
+          return intersectionArea(rectCorners({ x: b.x - dx, y: b.y - dy, width: b.width + 2 * dx, height: b.height + 2 * dy }), polygon) > 0
         })
         .map((other) => other.layer.id)
-      const culprit = suspects.length > 0 ? ` Likely cause: the shadow of ${suspects.join(', ')} — reduce its blur/offset or add space.` : ' Something (often a shadow) is drawn over it.'
+      const blendBelow = visible
+        .filter((other) => other.order < flat.order && other.layer.type === 'shape' && other.layer.backdropBlur && intersectionArea(rectCorners(other.bounds), polygon) > 0)
+        .map((other) => other.layer.id)
+      const culprit = suspects.length > 0
+        ? ` Likely cause: the shadow or blur of ${suspects.join(', ')} — reduce its blur/offset or add space.`
+        : blendBelow.length > 0
+          ? ` Likely cause: frosted glass (backdropBlur) on ${blendBelow.join(', ')} underneath it changes how the screenshot is rasterized — remove backdropBlur there or move it out from under the screenshot.`
+          : ' Something (often a shadow or a blurred glow) is drawn over it.'
       push({ severity: 'error', code: 'PROTECTED_PIXELS_ALTERED', message: `${report.occlusion.mismatchedPixels} of ${report.occlusion.comparedPixels} protected pixels of layer ${flat.layer.id} differ from the isolated reference render (max channel diff ${report.occlusion.maxChannelDiff}).${culprit}`, layerId: flat.layer.id, assetId: asset.id })
     }
     if (report && !report.source.pass) {

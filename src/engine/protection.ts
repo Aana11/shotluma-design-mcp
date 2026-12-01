@@ -84,6 +84,9 @@ export function checkLayerPolicy(flat: FlatLayer, lookup: AssetLookup): PolicyVi
   if ((layer.type === 'image' || layer.type === 'device') && layer.perspective && (layer.perspective.rotateX !== 0 || layer.perspective.rotateY !== 0) && !hasGrant(asset, 'perspective')) {
     push('PROTECTED_PERSPECTIVE', `Layer ${layer.id} applies a perspective transform to protected asset ${assetId} without authorization.`, 'perspective')
   }
+  if (flat.effects.length > 0) {
+    push('PROTECTED_EFFECT', `Layer ${layer.id} applies ${flat.effects.join(', ')} to protected asset ${assetId} (on the layer or a parent group). Blend modes, blur and masks change its pixels; apply them to decoration only, or move the asset out of that group.`)
+  }
   if (flat.opacity < 0.999) {
     push('PROTECTED_OPACITY', `Layer ${layer.id} shows protected asset ${assetId} at opacity ${flat.opacity.toFixed(2)} (including parent groups). Protected assets render fully opaque; import a non-protected copy for ghosted decoration.`)
   }

@@ -8,7 +8,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { appDirs, userConfigPath } from './app-dirs.js'
 import { loadConfig, type ServerConfig } from './config.js'
-import { SCHEMA_VERSION } from './engine/schema.js'
+import { SCHEMA_VERSION, SUPPORTED_SCHEMA_VERSIONS } from './engine/schema.js'
 import { BROWSER_INSTALL_HINT, locateBrowser } from './renderer/browser.js'
 import { DesignService } from './service/design-service.js'
 import { PACKAGE_NAME, VERSION } from './version.js'
@@ -38,6 +38,7 @@ export function serverInfo(config: ServerConfig, allowedRoots: readonly string[]
     name: PACKAGE_NAME,
     version: VERSION,
     projectSchemaVersion: SCHEMA_VERSION,
+    readsProjectSchemaVersions: [...SUPPORTED_SCHEMA_VERSIONS],
     node: process.version,
     nodeSupported: nodeSupported(),
     platform: `${process.platform}-${process.arch}`,

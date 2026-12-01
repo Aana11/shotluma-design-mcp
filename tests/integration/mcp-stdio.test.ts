@@ -55,8 +55,10 @@ describe('MCP stdio server', () => {
     expect(session.client.getInstructions()).toContain('protected')
     const tools = await session.client.listTools()
     expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
-      'apply_operations', 'create_project', 'delete_project', 'export_design', 'generate_layout', 'get_server_info', 'import_assets',
-      'inspect_design', 'list_layout_styles', 'list_projects', 'list_visual_styles', 'open_project', 'render_preview', 'validate_design',
+      'apply_operations', 'close_studio', 'compose_series', 'create_project', 'delete_project', 'export_design', 'generate_candidates', 'generate_layout',
+      'get_server_info', 'get_studio_feedback', 'get_studio_state', 'import_assets', 'inspect_design', 'list_art_directions', 'list_layout_styles',
+      'list_projects', 'list_visual_styles', 'manage_candidates', 'manage_history', 'open_project', 'open_studio', 'preview_screen_display',
+      'render_preview', 'resolve_studio_feedback', 'validate_design',
     ])
     for (const tool of tools.tools) expect(tool.inputSchema.type).toBe('object')
     const resources = await session.client.listResources()
@@ -71,7 +73,8 @@ describe('MCP stdio server', () => {
     const info = await call(session, 'get_server_info', {})
     expect(info.isError).toBe(false)
     expect(info.json['version']).toBe(pkgVersion)
-    expect(info.json['projectSchemaVersion']).toBe(1)
+    expect(info.json['projectSchemaVersion']).toBe(2)
+    expect(info.json['readsProjectSchemaVersions']).toEqual([1, 2])
     expect(info.json['browser']['found']).toBe(true)
 
     const projectDir = path.join(work, 'promo')
@@ -157,5 +160,44 @@ describe('MCP stdio server', () => {
     const outside = await call(second, 'open_project', { project: path.resolve(ROOT, '..') })
     expect(outside.json['code']).toBe('PATH_NOT_ALLOWED')
     expect(second.errors).toEqual([])
+  })
+
+  it('runs the art-direction and collaboration loop without any UI', async () => {
+    const work = tmpDir('mcp-collab')
+    const session = await connect([work, FIXTURES])
+    open.push(session)
+    const created = await call(session, 'create_project', { name: 'Collab', directory: path.join(work, 'project'), width: 1080, height: 1920 })
+    const projectDir = created.json['projectPath'] as string
+    const pageId = created.json['pages'][0].id as string
+    const imported = await call(session, 'import_assets', { project: projectDir, assets: [{ path: fixture('phone-notes.png'), purpose: 'screenshot' }] })
+    const shot = imported.json['assets'][0].id as string
+    await call(session, 'apply_operations', { project: projectDir, operations: [{ op: 'add_layer', pageId, layer: { type: 'device', assetId: shot, x: 300, y: 600, width: 480 } }] })
+
+    const catalog = await call(session, 'list_art_directions', { detail: 'summary' })
+    expect(catalog.json['artDirections']).toHaveLength(10)
+    const round = await call(session, 'generate_candidates', { project: projectDir, pageId, text: { headline: 'Notes that find you' } })
+    expect(round.isError, JSON.stringify(round.json)).toBe(false)
+    const first = round.json['candidates'][0].pageId as string
+    const duplicate = await call(session, 'generate_candidates', { project: projectDir, pageId, combos: [{ artDirection: 'organic-art' }, { artDirection: 'organic-art', visualStyles: ['bold'] }] })
+    expect(duplicate.json['code']).toBe('CANDIDATES_NOT_DISTINCT')
+
+    const display = await call(session, 'preview_screen_display', { project: projectDir, pageId })
+    expect(fs.existsSync(display.json['sheet'])).toBe(true)
+    const chosen = await call(session, 'apply_operations', { project: projectDir, operations: [{ op: 'set_screen_display', scope: 'project', mode: 'rectangle', source: 'user', reason: 'User: keep the original rectangle' }] })
+    expect(chosen.isError).toBe(false)
+
+    const selected = await call(session, 'manage_candidates', { project: projectDir, action: 'select', pageId: first, by: 'user', note: 'User: the first one' })
+    expect(selected.isError, JSON.stringify(selected.json)).toBe(false)
+    const feedback = await call(session, 'get_studio_feedback', { project: projectDir })
+    expect(feedback.json['selectedCandidates'][0].pageId).toBe(first)
+    const history = await call(session, 'manage_history', { project: projectDir, action: 'undo' })
+    expect(history.isError).toBe(false)
+
+    const studio = await call(session, 'open_studio', { project: projectDir, openBrowser: false })
+    expect(studio.json['url']).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/auth\?token=/)
+    const state = await call(session, 'get_studio_state', { project: projectDir })
+    expect(state.json['running']).toBe(true)
+    expect((await call(session, 'close_studio', {})).json['stopped']).toBe(true)
+    expect(session.errors).toEqual([])
   })
 })

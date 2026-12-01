@@ -20,6 +20,14 @@ Tools, project format, protection model, privacy, security, CLI and configuratio
 | `validate_design` | **Gate** before export: `exportReady` plus errors / warnings / suggestions / info, including pixel-level protected-content verification and visual-system consistency. |
 | `export_design` | Exact-size PNGs, ZIP, and/or a re-editable project copy, after the integrity gate. Skips direction-preview pages unless named in `pageIds`. Never overwrites unless asked. |
 | `get_server_info` | Running version, supported project schema version, Node/platform, allowed directories, default workspace, browser status; `selfTest: true` runs a minimal render + PNG export in a temp folder. Read-only. |
+| `list_art_directions` | *(0.4)* The four-dimension art-direction system: 10 art directions, 8 compositions, 6 presentations (visual styles via `list_visual_styles`), with principles, fit, primitives and which expressions need a permission. See [ART-DIRECTION.md](ART-DIRECTION.md). |
+| `generate_candidates` | *(0.4)* 2–4 candidate pages for one page from the same canvas, screenshots and copy, each a different art-direction combination (never two with the same art direction). Preview pages; nothing is granted; toned-down expressions are listed in `degraded`. |
+| `manage_candidates` | *(0.4)* `list`, `select` (saves the combination to `visualSystem.art`), `reject`, `promote` (optionally in place of the source page), `mix` (combine dimensions of candidates), `remove`. |
+| `compose_series` | *(0.4)* Build or rebuild several pages with one combination (shared light, material, type, palette; `continuous-story` = one panorama across pages). |
+| `preview_screen_display` | *(0.4)* Zoomed real-render comparison of original / rectangle / preserve / rounded (now and if permitted) for one device, with the hidden area outlined and an analysis of the screenshot's corners. Writes one sheet to `previews/`. |
+| `manage_history` | *(0.4)* `list`, `undo`, `redo`, `restore {revision}`. Append-only: earlier states are saved as new revisions; permissions are not rolled back. |
+| `open_studio` / `get_studio_state` / `close_studio` | *(0.4)* Start, inspect and stop the optional local Studio (see [STUDIO.md](STUDIO.md)). |
+| `get_studio_feedback` / `resolve_studio_feedback` | *(0.4)* Read the user's persisted Studio notes, choices, mixes, permissions and hand-offs (optional long-poll with `since` + `waitSeconds`); mark them handled with a reply. |
 
 Also: resource `shotluma://guidelines` (design guide), resource `shotluma://visual-styles` (style library as JSON), resource `shotluma://operations` (operation reference), prompt `design_workflow`, and server `instructions` for clients that show them.
 
@@ -34,6 +42,8 @@ understand the request → create_project / open_project → import_assets
 → render_preview → inspect_design / validate_design → targeted fixes → export_design
 ```
 
+With art directions (0.4): `generate_candidates` for the hero page → compare (`render_preview {comparisonSheet:true}` or `open_studio`) → `manage_candidates select` / `mix` → `compose_series` → validate → export. Screen display: safe default `preserve`; recommend another mode with a reason when it matters, save it with `set_screen_display`, and ask separately for any permission. In Studio-assisted work, call `get_studio_feedback` when the user says they are done and `resolve_studio_feedback` afterwards.
+
 ## Example prompt
 
 > 使用 `~/work/shots` 目录中的三张应用截图，制作一张 1080×1920 的极简产品宣传图。自行设计构图、字体、背景及装饰，保留截图中的全部文字和 UI，不裁剪、不拉伸、不重新绘制截图。先生成预览并检查布局，修正问题后导出 PNG，同时保存可重新编辑的设计工程。
@@ -46,11 +56,15 @@ The seven designs in [`examples/showcase/`](../examples/showcase) were produced 
 
 ```
 project/
-├── design.json   complete re-editable design (schemaVersion 1)
+├── design.json   complete re-editable design (schemaVersion 1, or 2 when 0.4 features are used)
 ├── assets/       imported files, byte-identical to the sources (as_<id>.<ext>)
 ├── previews/     render_preview output
-└── exports/      export_design output (timestamped folders)
+├── exports/      export_design output (timestamped folders, each with shotluma-export-report.json)
+└── .shotluma/    0.4: history/ (one snapshot per revision + index), collab.json (Studio notes and
+                  choices), backups/ (design.json copies taken before a v1→v2 upgrade), lock
 ```
+
+**Schema versions.** 0.4 reads v1 and v2. A project is saved as v1 unless it uses a v2 feature (path layers, blend/blur/mask, glass, conic gradients, grain, gradient or vertical text, screen-display preferences, candidates, `visualSystem.art`), so projects edited without them stay readable by 0.3. The first time a project becomes v2 the original `design.json` is copied to `.shotluma/backups/`. 0.3 refuses a v2 project with `SCHEMA_TOO_NEW` instead of silently dropping fields.
 
 ```jsonc
 {
@@ -82,7 +96,7 @@ project/
 - Layer types: `image`, `text` (with structured word `highlights`, optional box), `shape` (rect, ellipse, pill, triangle, diamond, star, burst, spark, blob, arch, ring, line, arrow, wave), `device`, `group` (children relative to the group).
 - Fills are colors or linear/radial gradients; shadows, strokes, opacity, rotation, background patterns (dots, grid, diagonal, waves).
 - Ids are stable; asset paths are relative, so a project folder can be moved anywhere and reopened.
-- Writes are atomic (temp file + rename). Every batch increments `revision`; `expectedRevision` gives optimistic locking.
+- Writes are atomic (temp file + rename, retried on transient Windows locks). Every batch increments `revision`; `expectedRevision` gives optimistic locking. In 0.4 every load-modify-save also holds a cross-process lock (`.shotluma/lock`, stale locks from crashed processes are replaced) and records a history snapshot with who made the change.
 
 ## Visual styles and the project visual system
 
@@ -148,6 +162,8 @@ Corners are concentric (body radius = display radius + bezel). The user-facing c
 | `preserve` (default) | 完整保留截图 | Realistically rounded display. The screenshot sits just inside it (inset = r·(1−1/√2)), so its square corners fall within the rounded display. The thin band around it is painted with colors sampled from the screenshot's own edges. | **none cut** |
 | `rounded` | 真实设备圆角展示 | Real device display corners applied to the screenshot itself (phone-class ≈ 13.5% of the short side, tablets ≈ 3%, laptop lids top corners only, browser/window bottom corners), body concentric with it. With a screenshot present the display paints nothing of its own, so the anti-aliased corner blends into the bezel or canvas. | corners cut; on protected screenshots **requires the `cornerRadius` grant**, otherwise capped at 3% of the short side and reported as `ROUNDED_DISPLAY_CAPPED` |
 
+**0.4 — who decides:** device layer choice > page (`page.screenDisplay`) > project (`visualSystem.screenDisplayPreference`) > safe default `preserve`, set with `set_screen_display {scope, pageId?, layerId?, mode|null, source, reason}`. A choice is a preference, never a permission. Every read/validate/export result includes `screenPresentation` (requested vs drawn, source, reason, radius, hidden area, alterations, permissions, integrity) and `screenDisplayNotice` when they differ. Details: [ART-DIRECTION.md](ART-DIRECTION.md#screenshot-display).
+
 `screenCorners` (`auto` / `inset` / `clip`) is the older low-level knob and still works: `auto`/`inset` = `preserve`; `clip` rounds the screenshot with the frame's concentric radius exactly as in 0.2. `screenDisplay` wins when both are set. `inspect_design` reports the effective `screenDisplay`, the applied corner radius and, when capped, the requested radius.
 
 ## How content protection works
@@ -173,7 +189,7 @@ Grants (`rotation`, `perspective`, `crop`, `occlusion`, `cornerRadius`) are opt-
 
 ## Privacy and image transfer
 
-- The server is local and uses stdio only. It opens no network port, sends no telemetry, and fetches no remote config.
+- The server is local and talks to the client over stdio. It opens a network port only while the optional Studio runs, and then only on 127.0.0.1 with a random port and a one-time key. No telemetry, no remote config. See [PRIVACY.md](PRIVACY.md).
 - **A local MCP server does not mean the client's model is local.** Anything returned to the client may be uploaded to a remote model.
 - `import_assets`, `inspect_design` and `validate_design` never return image bytes.
 - `render_preview` writes PNGs to disk and returns **no image** by default.
@@ -189,6 +205,8 @@ Grants (`rotation`, `perspective`, `crop`, `occlusion`, `cornerRadius`) are opt-
 - stdout carries only MCP messages; logs go to stderr without image data or environment values.
 - Configurable limits: canvas side/pixels, asset bytes/pixels, layers per page, operations per batch, assets per import, pages per export, render timeout.
 - Existing output files are never overwritten unless `overwrite: true`; exports go to new timestamped folders by default.
+- Studio (0.4): loopback only, random port, one-time key → HttpOnly SameSite=Strict cookie, Host/Origin/Sec-Fetch-Site checks, CSRF header, JSON-only bodies with a size limit, strict CSP and no external resources, project handles only for allowed folders, a whitelist of edits (it cannot switch protection off), `expectedRevision` on every edit. See [STUDIO.md](STUDIO.md).
+- Fidelity reference renders keep other layers in the page at 1% opacity instead of hiding them, so compositing effects elsewhere on the page put the final and the reference render on the same compositing path; anything drawn over a screenshot still differs by 99% of its strength.
 
 ## Fonts
 

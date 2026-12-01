@@ -19,6 +19,19 @@ import { Renderer, type RenderOutput } from '../renderer/renderer.js'
 import { PathGuard } from '../security/paths.js'
 import { DESIGN_FILE, initProjectDir, loadProject, projectExists, saveProject } from '../project/store.js'
 import { listVisualStyles } from '../style/visual-styles.js'
+import { effectiveProject, presentationReport, SCREEN_DISPLAY_GUIDE, type PresentationEntry } from '../presentation/screen-display.js'
+import { displayPreviewSheet, previewScreenDisplay } from '../presentation/display-preview.js'
+import { ART_DIRECTIONS, listArtDirections } from '../art/catalog.js'
+import { assertDistinct, autoCombos, completeCombo, LETTERS, screenshotsFor, seedOf, textFromPage, type ComboInput } from '../art/candidates.js'
+import { compose, type ComposeText } from '../art/composer.js'
+import { fontsFor } from '../art/fonts.js'
+import { derivePalette, productColors } from '../art/palette.js'
+import { readVerifiedAsset } from '../renderer/renderer.js'
+import type { ArtCombo, CandidateMeta } from '../engine/schema.js'
+import { withProjectLock } from '../project/lock.js'
+import { readIndex, readSnapshot, recordRevision, restoredProject, setRedo, stateOf, type Actor } from '../project/history.js'
+import { continuePhrase, newFeedback, readCollab, writeCollab, type FeedbackItem } from '../collab/collab.js'
+import { assertConsistent } from '../engine/operations.js'
 import { checkFidelity, type FidelityReport } from '../validation/fidelity.js'
 import { checkAssetFiles, integrityIssues, referencedAssetIds, validatePage, type Issue } from '../validation/validate.js'
 
@@ -39,6 +52,8 @@ export class DesignService {
   readonly renderer: Renderer
   private readonly registry = new Map<string, string>()
   private readonly locks = new Map<string, Promise<unknown>>()
+  /** Shown in lock files and history ("mcp" or "studio"). */
+  owner = 'mcp'
 
   constructor(readonly config: ServerConfig) {
     this.guard = new PathGuard(config.allowedRoots)
@@ -61,15 +76,15 @@ export class DesignService {
     return path.basename(dir) === DESIGN_FILE ? path.dirname(dir) : dir
   }
 
-  /** Serializes load-modify-save cycles per project. */
-  private async withLock<T>(dir: string, task: () => Promise<T>): Promise<T> {
+  /** Serializes load-modify-save cycles per project: in this process (queue) and across processes (lock file). */
+  async withLock<T>(dir: string, task: () => Promise<T>): Promise<T> {
     const previous = this.locks.get(dir) ?? Promise.resolve()
-    const run = previous.catch(() => undefined).then(task)
+    const run = previous.catch(() => undefined).then(() => withProjectLock(dir, `shotluma-design-mcp ${this.owner}`, task))
     this.locks.set(dir, run.catch(() => undefined))
     return run
   }
 
-  private async load(ref: string) {
+  async load(ref: string) {
     const dir = this.resolveProjectDir(ref)
     const loaded = await loadProject(dir, this.config.limits)
     this.registry.set(loaded.project.id, dir)
@@ -288,11 +303,13 @@ export class DesignService {
     const dir = this.resolveProjectDir(input.project)
     return this.withLock(dir, async () => {
       const { project } = await this.load(dir)
+      const before = structuredClone(project)
       const reports = await importAssets(dir, project, input.assets, this.guard, this.config.limits)
       project.revision += 1
       project.updatedAt = new Date().toISOString()
       project.audit.push({ at: project.updatedAt, action: 'import_assets', detail: reports.map((report) => `${report.asset.id}${report.deduplicated ? ' (existing)' : ''}`).join(', ') })
       await saveProject(dir, project)
+      await recordRevision(dir, before, project, { actor: 'ai', summary: `Imported ${reports.length} asset(s)` })
       return {
         projectId: project.id,
         revision: project.revision,
@@ -338,6 +355,375 @@ export class DesignService {
 
   listVisualStyles(input: { ids?: string[]; detail?: 'summary' | 'full' } = {}) {
     return listVisualStyles(input)
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4c. art directions: list_art_directions / generate_candidates / compose_series
+  // ---------------------------------------------------------------------------
+
+  listArtDirections(input: { detail?: 'summary' | 'full' } = {}) {
+    return listArtDirections(input)
+  }
+
+  /**
+   * One candidate page per art-direction combination, built from the same canvas, screenshots
+   * and copy, marked as direction previews (export skips them). Applied atomically.
+   */
+  async generateCandidates(input: {
+    project: string
+    pageId?: string
+    width?: number
+    height?: number
+    assetIds?: string[]
+    text?: ComposeText
+    combos?: ComboInput[]
+    count?: number
+    rationales?: string[]
+    createdBy?: 'ai' | 'user' | 'studio'
+    expectedRevision?: number
+  }) {
+    const { dir, project } = await this.load(input.project)
+    const source = input.pageId ? this.pagesOf(project, [input.pageId])[0] : undefined
+    const width = input.width ?? source?.width
+    const height = input.height ?? source?.height
+    if (!width || !height) throw new DesignError('INVALID_INPUT', 'Give pageId (its canvas, screenshots and copy are reused) or width + height.')
+    const shots = screenshotsFor(project, source, input.assetIds)
+    const styles = project.visualSystem?.styles ?? []
+    const combos: ArtCombo[] = input.combos && input.combos.length > 0
+      ? input.combos.map((combo) => completeCombo(combo, styles, shots.length))
+      : autoCombos(Math.max(2, Math.min(input.count ?? 3, 4)), styles, shots.length)
+    if (combos.length > 6) throw new DesignError('INVALID_INPUT', 'At most 6 candidates per round.')
+    const notes = assertDistinct(combos)
+    const colors = await productColors(await readVerifiedAsset(dir, shots[0]!))
+    if (colors.placeholderAccent) notes.push('The screenshots have no saturated color; a neutral blue accent is used. Give brand colors (set_visual_system palette.accent) for a better match.')
+    const text: ComposeText = { ...textFromPage(source), ...(input.text ?? {}) }
+    const pageChoice = source?.screenDisplay
+    const display: ScreenDisplay = pageChoice?.mode ?? project.visualSystem?.screenDisplayPreference?.mode ?? 'preserve'
+    const round = newId('rd')
+    const createdAt = new Date().toISOString()
+    const operations: Record<string, unknown>[] = []
+    const summaries: Record<string, unknown>[] = []
+    combos.forEach((combo, index) => {
+      const palette = derivePalette(colors, combo.artDirection, combo.visualStyles, project.visualSystem)
+      const result = compose({
+        width, height, text, combo, palette, fonts: fontsFor(Object.values(text).flat().join(' ')), display,
+        items: shots.map((asset) => ({ assetId: asset.id, aspect: asset.width / Math.max(1, asset.height), protected: asset.protection.enabled, grants: Object.keys(asset.protection.grants) as never })),
+        seed: seedOf(`${round}:${index}`),
+      })
+      const pageId = newId('pg')
+      const label = `${LETTERS[index]} · ${ART_DIRECTIONS[combo.artDirection].name}`
+      const rationale = input.rationales?.[index]
+      operations.push({
+        op: 'add_page',
+        page: {
+          id: pageId, name: `Candidate ${LETTERS[index]} — ${ART_DIRECTIONS[combo.artDirection].name}`, width, height, background: result.background,
+          preview: { direction: combo.artDirection, label, candidate: { round, combo, status: 'proposed', createdBy: input.createdBy ?? 'ai', createdAt, ...(source ? { sourcePageId: source.id } : {}), ...(rationale ? { rationale } : {}), ...(result.degraded.length > 0 ? { degraded: result.degraded } : {}) } },
+        },
+      })
+      if (pageChoice) operations.push({ op: 'set_screen_display', scope: 'page', pageId, mode: pageChoice.mode, source: pageChoice.source, ...(pageChoice.reason ? { reason: pageChoice.reason } : {}) })
+      operations.push(...result.layers.map((layer) => ({ op: 'add_layer', pageId, layer })))
+      summaries.push({ pageId, label, combo, notes: result.notes, degraded: result.degraded })
+    })
+    const applied = await this.applyOperations({ project: dir, operations, ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}) })
+    return {
+      projectId: project.id,
+      revision: applied.revision,
+      round,
+      candidates: summaries,
+      notes,
+      next: 'render_preview {pageIds:[…candidate ids], comparisonSheet:true} (or open_studio) so the user can compare; then manage_candidates {action:"select"} with their choice, or generate a mix (combos with the composition of one and the artDirection of another, or secondaryArtDirection). Candidates are preview pages: export skips them until selected and promoted.',
+    }
+  }
+
+  /**
+   * Builds (or rebuilds) several pages with one art-direction combination, so a series shares
+   * light, material, type and palette. continuous-story slices one panorama across the pages.
+   */
+  async composeSeries(input: {
+    project: string
+    combo?: ComboInput
+    pages: { pageId?: string; name?: string; assetIds?: string[]; text?: ComposeText }[]
+    width?: number
+    height?: number
+    expectedRevision?: number
+  }) {
+    const { dir, project } = await this.load(input.project)
+    if (input.pages.length === 0) throw new DesignError('INVALID_INPUT', 'pages must list at least one page.')
+    const styles = project.visualSystem?.styles ?? []
+    const saved = project.visualSystem?.art
+    const comboInput: ComboInput | undefined = input.combo ?? (saved?.artDirection ? { artDirection: saved.artDirection, ...(saved.composition ? { composition: saved.composition } : {}), ...(saved.presentation ? { presentation: saved.presentation } : {}), ...(saved.secondaryArtDirection ? { secondaryArtDirection: saved.secondaryArtDirection } : {}) } : undefined)
+    if (!comboInput) throw new DesignError('INVALID_INPUT', 'No art direction: pass combo, or select a candidate first (manage_candidates select saves it to visualSystem.art).')
+    const existing = input.pages.map((spec) => (spec.pageId ? this.pagesOf(project, [spec.pageId])[0]! : undefined))
+    const width = input.width ?? existing.find(Boolean)?.width
+    const height = input.height ?? existing.find(Boolean)?.height
+    if (!width || !height) throw new DesignError('INVALID_INPUT', 'Give width + height for new pages (or include an existing pageId).')
+    const allShots = screenshotsFor(project, undefined)
+    const perPage = input.pages.map((spec, index) => screenshotsFor(project, existing[index], spec.assetIds ?? (existing[index] ? undefined : [allShots[index % allShots.length]!.id])))
+    const combo = completeCombo(comboInput, styles, Math.max(...perPage.map((list) => list.length)))
+    const colors = await productColors(await readVerifiedAsset(dir, perPage[0]![0]!))
+    const palette = derivePalette(colors, combo.artDirection, combo.visualStyles, project.visualSystem)
+    const operations: Record<string, unknown>[] = []
+    const summaries: Record<string, unknown>[] = []
+    const count = input.pages.length
+    input.pages.forEach((spec, index) => {
+      const page = existing[index]
+      const pageId = page?.id ?? spec.pageId ?? newId('pg')
+      const display: ScreenDisplay = page?.screenDisplay?.mode ?? project.visualSystem?.screenDisplayPreference?.mode ?? 'preserve'
+      const shots = perPage[index]!
+      const result = compose({
+        width: page?.width ?? width, height: page?.height ?? height,
+        text: { ...textFromPage(page), ...(spec.text ?? {}) }, combo, palette, fonts: fontsFor(input.pages.map((item) => Object.values(item.text ?? {}).flat().join(' ')).join(' ')), display,
+        items: shots.map((asset) => ({ assetId: asset.id, aspect: asset.width / Math.max(1, asset.height), protected: asset.protection.enabled, grants: Object.keys(asset.protection.grants) as never })),
+        seed: seedOf(`${project.id}:${combo.artDirection}`) + index,
+        series: { index, count },
+      })
+      if (page) {
+        operations.push(...page.layers.map((layer) => ({ op: 'remove_layer', pageId, layerId: layer.id })))
+        operations.push({ op: 'set_background', pageId, background: result.background })
+        if (spec.name) operations.push({ op: 'update_page', pageId, name: spec.name })
+      } else {
+        operations.push({ op: 'add_page', page: { id: pageId, name: spec.name ?? `${String(index + 1).padStart(2, '0')}`, width, height, background: result.background } })
+      }
+      operations.push(...result.layers.map((layer) => ({ op: 'add_layer', pageId, layer })))
+      summaries.push({ pageId, assets: shots.map((asset) => asset.id), notes: result.notes, degraded: result.degraded })
+    })
+    const art = { artDirection: combo.artDirection, composition: combo.composition, presentation: combo.presentation, ...(combo.secondaryArtDirection ? { secondaryArtDirection: combo.secondaryArtDirection } : {}) }
+    operations.push(project.visualSystem
+      ? { op: 'set_visual_system', patch: { art, ...(combo.visualStyles.length > 0 ? { styles: combo.visualStyles } : {}) } }
+      : { op: 'set_visual_system', visualSystem: { direction: 'auto', styles: combo.visualStyles, status: 'proposed', art } })
+    const applied = await this.applyOperations({ project: dir, operations, ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}) })
+    return { projectId: project.id, revision: applied.revision, combo, pages: summaries, next: 'render_preview the pages, then validate_design and export_design.' }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4d. candidates, history, Studio feedback
+  // ---------------------------------------------------------------------------
+
+  private candidatesOf(project: Project) {
+    return project.pages.filter((page) => page.preview?.candidate).map((page) => ({ page, meta: page.preview!.candidate! }))
+  }
+
+  async manageCandidates(input: {
+    project: string
+    action: 'list' | 'select' | 'reject' | 'promote' | 'remove' | 'mix'
+    pageId?: string
+    round?: string
+    note?: string
+    by?: 'user' | 'ai'
+    replaceSource?: boolean
+    status?: 'proposed' | 'rejected' | 'selected'
+    mix?: { from: string[]; composition?: string; artDirection?: string; presentation?: string; secondaryArtDirection?: string }
+    expectedRevision?: number
+  }) {
+    const dir = this.resolveProjectDir(input.project)
+    const { project } = await this.load(dir)
+    const all = this.candidatesOf(project)
+    const find = (pageId?: string) => {
+      const hit = all.find((item) => item.page.id === pageId)
+      if (!hit) throw new DesignError('PAGE_NOT_FOUND', `${pageId ?? '(none)'} is not a candidate page. Candidates: ${all.map((item) => item.page.id).join(', ') || 'none'}.`)
+      return hit
+    }
+    const by = input.by ?? 'ai'
+    const actor: Actor = by === 'user' ? 'user' : 'ai'
+    const rev = input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}
+    const withMeta = (pageId: string, preview: NonNullable<PageT['preview']>, meta: Partial<CandidateMeta>) => ({ op: 'update_page', pageId, preview: { ...preview, candidate: { ...preview.candidate!, ...meta } } })
+    switch (input.action) {
+      case 'list': {
+        const rounds = new Map<string, unknown[]>()
+        for (const { page, meta } of all) {
+          const list = rounds.get(meta.round) ?? []
+          list.push({ pageId: page.id, label: page.preview?.label, status: meta.status, combo: meta.combo, rationale: meta.rationale, degraded: meta.degraded, sourcePageId: meta.sourcePageId, createdBy: meta.createdBy, createdAt: meta.createdAt })
+          rounds.set(meta.round, list)
+        }
+        return { projectId: project.id, revision: project.revision, rounds: [...rounds.entries()].map(([round, candidates]) => ({ round, candidates })), art: project.visualSystem?.art ?? null }
+      }
+      case 'select': {
+        const chosen = find(input.pageId)
+        const operations: Record<string, unknown>[] = all.filter((item) => item.meta.round === chosen.meta.round).map((item) =>
+          withMeta(item.page.id, item.page.preview!, { status: item.page.id === chosen.page.id ? 'selected' : item.meta.status === 'selected' ? 'proposed' : item.meta.status }))
+        const combo = chosen.meta.combo
+        const art = { artDirection: combo.artDirection, composition: combo.composition, presentation: combo.presentation, ...(combo.secondaryArtDirection ? { secondaryArtDirection: combo.secondaryArtDirection } : {}), ...(input.note ? { notes: input.note.slice(0, 600) } : {}) }
+        operations.push(project.visualSystem
+          ? { op: 'set_visual_system', patch: { art, ...(combo.visualStyles.length > 0 ? { styles: combo.visualStyles } : {}), ...(by === 'user' ? { status: 'confirmed', confirmation: (input.note ?? `Chose ${chosen.page.preview?.label ?? chosen.page.id} in Studio`).slice(0, 500) } : {}) } }
+          : { op: 'set_visual_system', visualSystem: { direction: 'auto', styles: combo.visualStyles, status: by === 'user' ? 'confirmed' : 'proposed', ...(by === 'user' ? { confirmation: (input.note ?? 'Chosen in Studio').slice(0, 500) } : {}), art } })
+        const applied = await this.applyOperations({ project: dir, operations, actor, summary: `Selected candidate ${chosen.page.preview?.label ?? chosen.page.id}`, ...rev })
+        await this.addFeedback({ project: dir, author: by, kind: 'select', text: input.note ?? `Selected ${chosen.page.preview?.label ?? chosen.page.id}`, pageId: chosen.page.id, round: chosen.meta.round, status: by === 'ai' ? 'resolved' : 'open' })
+        return { ok: true, revision: applied.revision, selected: chosen.page.id, art, next: 'Promote it (manage_candidates promote, replaceSource true to take the source page\'s place) and build the other pages with compose_series; the combination is saved in visualSystem.art.' }
+      }
+      case 'reject': {
+        const item = find(input.pageId)
+        const applied = await this.applyOperations({ project: dir, operations: [withMeta(item.page.id, item.page.preview!, { status: 'rejected' })], actor, summary: `Rejected candidate ${item.page.preview?.label ?? item.page.id}`, ...rev })
+        if (by === 'user') await this.addFeedback({ project: dir, author: 'user', kind: 'reject', text: input.note ?? `Rejected ${item.page.preview?.label ?? item.page.id}`, pageId: item.page.id, round: item.meta.round })
+        return { ok: true, revision: applied.revision }
+      }
+      case 'promote': {
+        const item = find(input.pageId)
+        const source = item.meta.sourcePageId ? project.pages.find((page) => page.id === item.meta.sourcePageId) : undefined
+        const operations: Record<string, unknown>[] = [{ op: 'update_page', pageId: item.page.id, preview: null, name: source && input.replaceSource ? source.name : item.page.name.replace(/^Candidate [A-Z] — /, '') }]
+        if (source && input.replaceSource) {
+          operations.push({ op: 'move_page', pageId: item.page.id, index: project.pages.indexOf(source) }, { op: 'remove_page', pageId: source.id })
+        }
+        const applied = await this.applyOperations({ project: dir, operations, actor, summary: `Promoted candidate ${item.page.preview?.label ?? item.page.id}${source && input.replaceSource ? ` in place of ${source.name}` : ''}`, ...rev })
+        return { ok: true, revision: applied.revision, pageId: item.page.id, ...(source && input.replaceSource ? { replaced: source.id } : {}) }
+      }
+      case 'remove': {
+        const targets = all.filter((item) => (!input.round || item.meta.round === input.round) && (!input.status || item.meta.status === input.status) && (!input.pageId || item.page.id === input.pageId))
+        if (targets.length === 0) return { ok: true, removed: [] }
+        const applied = await this.applyOperations({ project: dir, operations: targets.map((item) => ({ op: 'remove_page', pageId: item.page.id })), actor, summary: `Removed ${targets.length} candidate page(s)`, ...rev })
+        return { ok: true, revision: applied.revision, removed: targets.map((item) => item.page.id) }
+      }
+      case 'mix': {
+        const from = (input.mix?.from ?? []).map((id) => find(id))
+        if (from.length < 1) throw new DesignError('INVALID_INPUT', 'mix.from lists the candidate pages to combine.')
+        const pick = (key: 'composition' | 'artDirection' | 'presentation', value?: string) => {
+          if (!value) return from[0]!.meta.combo[key]
+          const source = from.find((item) => item.page.id === value)
+          return (source ? source.meta.combo[key] : value) as never
+        }
+        const secondary = input.mix?.secondaryArtDirection
+        const combo = {
+          composition: pick('composition', input.mix?.composition),
+          artDirection: pick('artDirection', input.mix?.artDirection),
+          presentation: pick('presentation', input.mix?.presentation),
+          ...(secondary ? { secondaryArtDirection: (from.find((item) => item.page.id === secondary)?.meta.combo.artDirection ?? secondary) as never } : {}),
+          visualStyles: from[0]!.meta.combo.visualStyles,
+        }
+        const base = from[0]!
+        const sourcePage = base.meta.sourcePageId && project.pages.some((page) => page.id === base.meta.sourcePageId) ? base.meta.sourcePageId : base.page.id
+        const result = await this.generateCandidates({ project: dir, pageId: sourcePage, combos: [combo as ComboInput], createdBy: by === 'user' ? 'studio' : 'ai', ...(input.note ? { rationales: [input.note] } : {}), ...rev })
+        if (by === 'user') await this.addFeedback({ project: dir, author: 'user', kind: 'mix', text: input.note ?? `Mixed ${from.map((item) => item.page.preview?.label ?? item.page.id).join(' + ')}`, candidateIds: from.map((item) => item.page.id), payload: { combo }, status: 'open' })
+        return result
+      }
+    }
+  }
+
+  async manageHistory(input: { project: string; action: 'list' | 'undo' | 'redo' | 'restore'; revision?: number; expectedRevision?: number; actor?: Actor; limit?: number }) {
+    const dir = this.resolveProjectDir(input.project)
+    if (input.action === 'list') {
+      const { project } = await this.load(dir)
+      const index = await readIndex(dir)
+      const state = stateOf(index, project.revision)
+      const canUndo = index.entries.find((entry) => entry.revision === state)?.parent !== undefined
+      return {
+        projectId: project.id,
+        revision: project.revision,
+        canUndo,
+        canRedo: index.redo.length > 0,
+        entries: [...index.entries].reverse().slice(0, Math.max(1, Math.min(input.limit ?? 50, 200))),
+        note: 'undo/redo/restore never delete history: they save an earlier state as a new revision. Asset permissions are not rolled back.',
+      }
+    }
+    return this.withLock(dir, async () => {
+      const { project } = await this.load(dir)
+      if (input.expectedRevision !== undefined && input.expectedRevision !== project.revision) {
+        throw new DesignError('REVISION_CONFLICT', `Project is at revision ${project.revision}, expected ${input.expectedRevision}.`, { currentRevision: project.revision })
+      }
+      const index = await readIndex(dir)
+      const state = stateOf(index, project.revision)
+      let target: number
+      let redo = [...index.redo]
+      if (input.action === 'undo') {
+        const parent = index.entries.find((entry) => entry.revision === state)?.parent
+        if (parent === undefined) throw new DesignError('NOTHING_TO_UNDO', 'There is no earlier recorded state to go back to.')
+        target = stateOf(index, parent)
+        redo.push(state)
+      } else if (input.action === 'redo') {
+        const next = redo.pop()
+        if (next === undefined) throw new DesignError('NOTHING_TO_REDO', 'Nothing was undone since the last change.')
+        target = next
+      } else {
+        if (input.revision === undefined) throw new DesignError('INVALID_INPUT', 'restore needs revision.')
+        target = input.revision
+        redo = []
+      }
+      const snapshot = await readSnapshot(dir, target)
+      const restored = restoredProject(project, snapshot, `${input.action} → content of revision ${target}`)
+      try {
+        assertConsistent(restored, this.config.limits)
+      } catch (error) {
+        if (error instanceof DesignError && error.code === 'PROTECTION_VIOLATION') {
+          throw new DesignError('PROTECTION_VIOLATION', `Revision ${target} used an effect the current permissions no longer allow (permissions are not rolled back): ${error.message}`, error.details)
+        }
+        throw error
+      }
+      await saveProject(dir, restored)
+      await recordRevision(dir, project, restored, { actor: input.actor ?? 'ai', kind: input.action as 'undo' | 'redo' | 'restore', summary: `${input.action === 'restore' ? 'Restored' : input.action === 'undo' ? 'Undo:' : 'Redo:'} revision ${target}`, restoredFrom: target, keepRedo: true })
+      await setRedo(dir, redo)
+      return { ok: true, revision: restored.revision, restoredFrom: target, canRedo: redo.length > 0 }
+    })
+  }
+
+  /** A stored revision of the project (read-only), e.g. to preview it in Studio. */
+  async readRevision(input: { project: string; revision: number }) {
+    const dir = this.resolveProjectDir(input.project)
+    return { dir, project: await readSnapshot(dir, input.revision) }
+  }
+
+  async addFeedback(input: { project: string; author: 'user' | 'ai'; kind: FeedbackItem['kind']; text: string; pageId?: string; round?: string; candidateIds?: string[]; payload?: Record<string, unknown>; status?: FeedbackItem['status'] }) {
+    const dir = this.resolveProjectDir(input.project)
+    return this.withLock(dir, async () => {
+      const { project } = await this.load(dir)
+      const state = await readCollab(dir)
+      const { project: _p, ...fields } = input
+      const item = newFeedback({ ...fields, designRevision: project.revision })
+      state.feedback.push(item)
+      await writeCollab(dir, state)
+      return { item, collabRevision: state.revision }
+    })
+  }
+
+  /** "Continue with AI": marks the user's open items as handed off and returns the phrase to paste. */
+  async handOffToAi(input: { project: string; note?: string }) {
+    const dir = this.resolveProjectDir(input.project)
+    return this.withLock(dir, async () => {
+      const { project } = await this.load(dir)
+      const state = await readCollab(dir)
+      let count = 0
+      for (const item of state.feedback) if (item.author === 'user' && item.status === 'open' && !item.handedOff) { item.handedOff = true; count += 1 }
+      state.feedback.push(newFeedback({ author: 'user', kind: 'continue', text: input.note?.trim() || 'Continue with my feedback.', handedOff: true, designRevision: project.revision }))
+      await writeCollab(dir, state)
+      return { handedOff: count + 1, collabRevision: state.revision, phrase: continuePhrase(project.name, dir) }
+    })
+  }
+
+  async getStudioFeedback(input: { project: string; status?: 'open' | 'all'; since?: number; waitSeconds?: number }) {
+    const dir = this.resolveProjectDir(input.project)
+    const deadline = Date.now() + Math.max(0, Math.min(input.waitSeconds ?? 0, 55)) * 1000
+    let state = await readCollab(dir)
+    while (Date.now() < deadline && (input.since === undefined ? !state.feedback.some((item) => item.status === 'open' && item.author === 'user') : state.revision <= input.since)) {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      state = await readCollab(dir)
+    }
+    const { project } = await this.load(dir)
+    const items = state.feedback.filter((item) => (input.status === 'all' ? true : item.status === 'open' && item.author === 'user'))
+    const selected = this.candidatesOf(project).filter((item) => item.meta.status === 'selected').map((item) => ({ pageId: item.page.id, label: item.page.preview?.label, round: item.meta.round, combo: item.meta.combo }))
+    return {
+      projectId: project.id,
+      designRevision: project.revision,
+      collabRevision: state.revision,
+      open: state.feedback.filter((item) => item.status === 'open' && item.author === 'user').length,
+      handedOff: state.feedback.some((item) => item.status === 'open' && item.handedOff),
+      items,
+      selectedCandidates: selected,
+      art: project.visualSystem?.art ?? null,
+      howTo: 'Act on each open item (they reference pages, candidates and the design revision they were written against), then resolve_studio_feedback with a short note for each. A "continue" item means the user handed off and expects you to proceed. Pass since=collabRevision (and waitSeconds) to wait for the next change.',
+    }
+  }
+
+  async resolveStudioFeedback(input: { project: string; items: { id: string; status: 'acknowledged' | 'resolved'; note?: string }[]; by?: 'user' | 'ai' }) {
+    const dir = this.resolveProjectDir(input.project)
+    return this.withLock(dir, async () => {
+      const state = await readCollab(dir)
+      const missing: string[] = []
+      for (const change of input.items) {
+        const item = state.feedback.find((candidate) => candidate.id === change.id)
+        if (!item) { missing.push(change.id); continue }
+        item.status = change.status
+        item.resolution = { at: new Date().toISOString(), by: input.by ?? 'ai', ...(change.note ? { note: change.note.slice(0, 1000) } : {}) }
+      }
+      await writeCollab(dir, state)
+      return { ok: missing.length === 0, collabRevision: state.revision, ...(missing.length > 0 ? { missing } : {}) }
+    })
   }
 
   // ---------------------------------------------------------------------------
@@ -422,15 +808,16 @@ export class DesignService {
   // 6. apply_operations
   // ---------------------------------------------------------------------------
 
-  async applyOperations(input: { project: string; operations: unknown[]; expectedRevision?: number }) {
+  async applyOperations(input: { project: string; operations: unknown[]; expectedRevision?: number; actor?: Actor; summary?: string }) {
     const dir = this.resolveProjectDir(input.project)
     return this.withLock(dir, async () => {
       const { project } = await this.load(dir)
       if (input.expectedRevision !== undefined && input.expectedRevision !== project.revision) {
-        throw new DesignError('REVISION_CONFLICT', `Project is at revision ${project.revision}, expected ${input.expectedRevision}. Re-read it with inspect_design.`)
+        throw new DesignError('REVISION_CONFLICT', `Project is at revision ${project.revision}, expected ${input.expectedRevision}. Someone else (the user in Studio, or the assistant) saved a change; re-read it with inspect_design and apply your change again.`, { currentRevision: project.revision })
       }
       const result = applyOperations(project, input.operations, this.config.limits)
       await saveProject(dir, result.project)
+      await recordRevision(dir, project, result.project, { actor: input.actor ?? 'ai', summary: input.summary ?? result.results.map((item) => item.summary).slice(0, 4).join(' ') + (result.results.length > 4 ? ` (+${result.results.length - 4} more)` : '') })
       const lookup = assetLookup(result.project)
       const changed = result.project.pages.filter((page) => result.changedPages.includes(page.id))
       return {
@@ -509,7 +896,10 @@ export class DesignService {
   // ---------------------------------------------------------------------------
 
   async inspectDesign(input: { project: string; pageId?: string; measure?: boolean; layerIds?: string[] }) {
-    const { dir, project } = await this.load(input.project)
+    const { dir, project: stored } = await this.load(input.project)
+    // Everything below reads the drawn view (inherited screen display resolved); stored is never modified.
+    const project = effectiveProject(stored)
+    const storedPage = (id: string) => stored.pages.find((page) => page.id === id)!
     let pages = this.pagesOf(project, input.pageId ? [input.pageId] : undefined)
     const wanted = input.layerIds && input.layerIds.length > 0 ? new Set(input.layerIds) : undefined
     if (wanted) {
@@ -545,6 +935,7 @@ export class DesignService {
             .map((layer): Record<string, unknown> => ({ ...layer, spec: stripChildren(specs.get(layer["id"] as string)) })),
           overlaps: overlapsOf(project, page, render).filter((item) => wanted.has(item.above) || wanted.has(item.below)),
           issues: issues.filter((issue) => issue.layerId !== undefined && wanted.has(issue.layerId)),
+          screenPresentation: presentationReport(stored, storedPage(page.id), { issues }).filter((entry) => wanted.has(entry.layerId)),
           ...(measureError ? { measureError } : {}),
         })
         continue
@@ -554,6 +945,7 @@ export class DesignService {
         layers: this.describeLayers(project, page, render),
         overlaps: overlapsOf(project, page, render),
         issues,
+        screenPresentation: presentationReport(stored, storedPage(page.id), { issues }),
         ...(measureError ? { measureError } : {}),
       })
     }
@@ -565,6 +957,7 @@ export class DesignService {
       visualSystem: project.visualSystem,
       assets: project.assets.map((asset) => this.assetSummary(asset)),
       pages: out,
+      screenDisplayPrecedence: SCREEN_DISPLAY_GUIDE.precedence,
     }
   }
 
@@ -573,7 +966,8 @@ export class DesignService {
   // ---------------------------------------------------------------------------
 
   async renderPreview(input: { project: string; pageIds?: string[]; mode?: 'full' | 'layout'; returnImage?: 'none' | 'layout' | 'full'; userConsent?: string; comparisonSheet?: boolean }) {
-    const { dir, project } = await this.load(input.project)
+    const { dir, project: stored } = await this.load(input.project)
+    const project = effectiveProject(stored)
     const pages = this.pagesOf(project, input.pageIds)
     if (pages.length > this.config.limits.maxPagesPerExport) throw new DesignError('TOO_MANY_PAGES', `At most ${this.config.limits.maxPagesPerExport} pages per call.`)
     const returnImage = input.returnImage ?? 'none'
@@ -607,6 +1001,7 @@ export class DesignService {
         fonts: render.fonts,
         summary: summarizeIssues(issues),
         issues,
+        screenPresentation: presentationReport(stored, stored.pages.find((p) => p.id === page.id)!, { issues }),
       })
       if (returnImage !== 'none') {
         let png = render.png!
@@ -659,11 +1054,39 @@ export class DesignService {
   }
 
   // ---------------------------------------------------------------------------
+  // 8b. preview_screen_display
+  // ---------------------------------------------------------------------------
+
+  /** Real-render zoom comparison of the screen display modes for one device. Writes one sheet to previews/. */
+  async previewScreenDisplay(input: { project: string; pageId?: string; layerId?: string }) {
+    const { dir, project } = await this.load(input.project)
+    const preview = await previewScreenDisplay(this.renderer, dir, project, input)
+    const sheet = await displayPreviewSheet(preview)
+    const file = path.join(dir, 'previews', `screen-display-${preview.layerId}-r${project.revision}.png`)
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(file, sheet)
+    const { panels, ...rest } = preview
+    return {
+      ...rest,
+      sheet: file,
+      panels: panels.map(({ png: _png, ...panel }) => panel),
+      cornerContentMeaning: {
+        plain: 'The corners real device corners would hide are plain background: "rounded" hides nothing meaningful.',
+        'some-content': 'A little content sits in the corners: "rounded" hides small details; check the sheet.',
+        content: 'Visible content sits in the corners: "rounded" would hide it. Prefer "preserve" or "rectangle".',
+      }[preview.cornerContent.verdict],
+      guide: SCREEN_DISPLAY_GUIDE,
+      howToApply: 'Show the user the sheet path and the plain explanation, recommend one mode with a reason, then save their answer with apply_operations → set_screen_display {scope:"project"|"page"|"layer", mode, source:"user"|"ai", reason}. "rounded" on a protected screenshot also needs set_asset_protection {grant:{effect:"cornerRadius", authorization:"<user words>"}} — ask separately; choosing the mode is not permission.',
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // 9. validate_design
   // ---------------------------------------------------------------------------
 
   async validateDesign(input: { project: string; pageIds?: string[]; pixelCheck?: boolean }) {
-    const { dir, project } = await this.load(input.project)
+    const { dir, project: stored } = await this.load(input.project)
+    const project = effectiveProject(stored)
     const pages = this.pagesOf(project, input.pageIds)
     const integrity = await checkAssetFiles(dir, project, referencedAssetIds(project, pages))
     const issues: Issue[] = integrityIssues(integrity)
@@ -683,6 +1106,7 @@ export class DesignService {
     }
     if (pages.length === 0) issues.push({ severity: 'error', code: 'NO_PAGES', message: 'The project has no pages.' })
     const summary = summarizeIssues(issues)
+    const screenPresentation = Object.fromEntries(pages.map((page) => [page.id, presentationReport(stored, stored.pages.find((p) => p.id === page.id)!, { integrity, fidelity: fidelity[page.id] ?? [], issues: issues.filter((issue) => issue.pageId === page.id) })]))
     return {
       projectId: project.id,
       revision: project.revision,
@@ -691,6 +1115,8 @@ export class DesignService {
       issues,
       assetIntegrity: integrity,
       fidelity,
+      screenPresentation,
+      ...mismatchNotice(screenPresentation),
     }
   }
 
@@ -707,7 +1133,8 @@ export class DesignService {
     verifyFidelity?: boolean
     zipName?: string
   }) {
-    const { dir, project } = await this.load(input.project)
+    const { dir, project: stored } = await this.load(input.project)
+    const project = effectiveProject(stored)
     const explicit = Boolean(input.pageIds && input.pageIds.length > 0)
     const candidates = this.pagesOf(project, input.pageIds)
     // Direction previews are working material: exported only when named explicitly.
@@ -757,6 +1184,9 @@ export class DesignService {
       planned.push({ file: path.join(outDir, `${safeName(input.zipName ?? project.name)}.zip`), data })
     }
     const projectCopy = formats.has('project') ? path.join(outDir, `${safeName(project.name)}.shotluma`) : undefined
+    const screenPresentation = Object.fromEntries(rendered.map((item) => [item.page.id, presentationReport(stored, stored.pages.find((p) => p.id === item.page.id)!, { integrity, fidelity: item.fidelity, issues: item.issues })]))
+    const reportFile = path.join(outDir, EXPORT_REPORT)
+    planned.push({ file: reportFile, data: Buffer.alloc(0) })
 
     if (!input.overwrite) {
       const conflicts: string[] = []
@@ -769,6 +1199,7 @@ export class DesignService {
     await fs.mkdir(outDir, { recursive: true })
     const files: { path: string; format: string; bytes: number; width?: number; height?: number; pageId?: string }[] = []
     for (const [index, item] of planned.entries()) {
+      if (item.file === reportFile) continue
       await fs.writeFile(item.file, item.data)
       if (item.file.endsWith('.png')) {
         const meta = await sharp(item.data).metadata()
@@ -780,9 +1211,22 @@ export class DesignService {
       }
     }
     if (projectCopy) {
-      await copyProject(dir, project, projectCopy)
+      await copyProject(dir, stored, projectCopy)
       files.push({ path: projectCopy, format: 'project', bytes: 0 })
     }
+    const report = {
+      generator: 'shotluma-design-mcp',
+      projectId: project.id,
+      projectName: project.name,
+      revision: project.revision,
+      exportedAt: new Date().toISOString(),
+      files: files.map((file) => ({ ...file, path: path.basename(file.path) })),
+      assetIntegrity: integrity,
+      screenPresentation,
+      warnings: rendered.flatMap((item) => item.issues.filter((issue) => issue.severity === 'warning')),
+    }
+    const reportData = Buffer.from(`${JSON.stringify(report, null, 2)}\n`)
+    await fs.writeFile(reportFile, reportData)
     await this.withLock(dir, async () => {
       const fresh = (await this.load(dir)).project
       fresh.audit.push({ at: new Date().toISOString(), action: 'export', detail: `${files.length} file(s) to ${outDir} (revision ${project.revision})` })
@@ -799,6 +1243,9 @@ export class DesignService {
         fidelity: Object.fromEntries(rendered.map((item) => [item.page.id, item.fidelity])),
         warnings: rendered.flatMap((item) => item.issues.filter((issue) => issue.severity === 'warning')),
       },
+      screenPresentation,
+      ...mismatchNotice(screenPresentation),
+      report: reportFile,
     }
   }
 }
@@ -813,6 +1260,14 @@ const stripChildren = (layer: Layer | undefined) => {
 }
 
 const TRASH_DIR = '.shotluma-trash'
+const EXPORT_REPORT = 'shotluma-export-report.json'
+
+/** Top-level notice when any screenshot is drawn differently from what was requested. */
+function mismatchNotice(report: Record<string, PresentationEntry[]>): { screenDisplayNotice?: string } {
+  const mismatches = Object.values(report).flat().filter((entry) => !entry.matchesRequest)
+  if (mismatches.length === 0) return {}
+  return { screenDisplayNotice: `Tell the user: ${mismatches.map((entry) => `${entry.layerId}: ${entry.mismatch}`).join(' ')} To get the requested look, ask the user for the cornerRadius permission for that screenshot (set_asset_protection), or use "preserve".` }
+}
 const MAX_LISTED_PROJECTS = 200
 const MAX_VISITED_DIRS = 5000
 
@@ -863,7 +1318,7 @@ async function comparisonSheet(items: SheetItem[]): Promise<{ png: Buffer; width
   const composites: { input: Buffer; left: number; top: number }[] = []
   let x = pad
   for (const [index, cell] of cells.entries()) {
-    const label = `${String.fromCharCode(65 + (index % 26))} · ${cell.label}`.slice(0, 80)
+    const label = (/^[A-Z] · /.test(cell.label) ? cell.label : `${String.fromCharCode(65 + (index % 26))} · ${cell.label}`).slice(0, 80)
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${cell.width}" height="${labelHeight}"><text x="0" y="${labelHeight * 0.62}" font-family="sans-serif" font-size="30" font-weight="600" fill="#1f2328">${escapeXml(label)}</text></svg>`
     composites.push({ input: Buffer.from(svg), left: x, top: pad })
     composites.push({ input: cell.data, left: x, top: pad + labelHeight + Math.round((cellHeight - cell.height) / 2) })

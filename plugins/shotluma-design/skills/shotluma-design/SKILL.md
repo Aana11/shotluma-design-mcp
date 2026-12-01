@@ -1,6 +1,6 @@
 ---
 name: shotluma-design
-description: Use when the user wants to turn screenshots, app UI captures, logos or product images into designed images — App Store / Play Store screenshots, marketing visuals, social posts, product intros, device mockups, banners or a consistent series — and export exact-size PNG/ZIP. Helps choose a visual direction (minimal, premium, tech, playful, editorial, soft, bold, or a mix) and keeps it consistent across a series. Uses the local ShotLuma Design MCP tools (create_project, import_assets, list_visual_styles, apply_operations, render_preview, validate_design, export_design). Do not use for generating new illustrations or photos from scratch, or for editing the pixels inside a screenshot.
+description: Use when the user wants to turn screenshots, app UI captures, logos or product images into designed images — App Store / Play Store screenshots, marketing visuals, social posts, product intros, device mockups, banners or a consistent series — and export exact-size PNG/ZIP. Helps choose a visual direction (minimal, premium, tech, playful, editorial, soft, bold, or a mix) and keeps it consistent across a series. Builds and compares art-direction options (cinematic, floating layers, typography driven, product sculpture, collage, brutalism, organic and more), explains how screenshots are shown, and can open the local ShotLuma Studio for visual choices. Uses the local ShotLuma Design MCP tools (create_project, import_assets, list_visual_styles, list_art_directions, generate_candidates, apply_operations, render_preview, validate_design, export_design). Do not use for generating new illustrations or photos from scratch, or for editing the pixels inside a screenshot.
 ---
 
 # ShotLuma Design
@@ -48,13 +48,29 @@ The look (palette, type, background, decoration, device treatment) is separate f
 
 For **reference** directions, extract principles such as contrast, palette relationships, type character, density and composition. Never copy another product's logo, trademark, characters or distinctive artwork. For **auto**, state the chosen direction and the reason in one or two sentences before you build.
 
-## Device screen display
+## Art directions and options
 
-Ask which presentation the user wants, or follow the visual system. Set it with `frameOptions.screenDisplay` and keep it the same across a series:
+`list_art_directions` describes four combinable dimensions: visual style (above), composition, art direction (space, light, material, type: `cinematic-hero`, `floating-layers`, `typography-driven`, `product-sculpture`, `feature-focus`, `creative-collage`, `future-material`, `neo-brutalism`, `continuous-story`, `organic-art`) and presentation.
 
-- `rectangle`: the original rectangular screenshot with nothing cut.
-- `preserve` (default): a rounded display with the whole screenshot kept inside it.
-- `rounded`: real device corners cut into the screenshot itself. On protected screenshots this needs the user's permission, recorded as a `cornerRadius` grant (`set_asset_protection`). Without it the corners are capped at 3% and `validate_design` warns `ROUNDED_DISPLAY_CAPPED`.
+1. When the user wants something striking, or is unsure, run `generate_candidates` on the hero page (2–4 options from the same screenshots and copy; give a one-line `rationales` entry per option). Each option must differ in composition and expression; a new color or font is not a new option.
+2. Show them: `render_preview {pageIds, comparisonSheet:true}` and give the sheet path, or offer `open_studio`.
+3. Record the user's choice with `manage_candidates {action:"select", by:"user", note:"<their words>"}`, or build a mix (`action:"mix"`, e.g. composition of A + art direction of B). Then `compose_series` for the other pages and `promote` the chosen page.
+4. Report anything listed in `degraded` in plain words (an expression was toned down because the screenshot may not be tilted, turned, cropped or covered without permission).
+
+## Screenshot display (how a screenshot sits in its device)
+
+- `preserve` (complete, default): rounded screen, whole screenshot kept, nothing cut. `rectangle`: the original rectangle. `rounded`: real device corners cut into the screenshot.
+- **Do not ask by default.** If the user said nothing or wants you to just generate, use `preserve`.
+- **Recommend when it matters**, in one or two sentences with the reason and the effect: `rounded` for hero/launch/premium realism ("the four corners of the screenshot will be hidden, about 0.7% of it"), `rectangle` for web/desktop, docs or editorial looks. `preview_screen_display` renders a zoomed comparison and says whether the corners contain content; give the user its sheet path.
+- Save the decision with `set_screen_display` (`scope` project/page/layer; `source:"user"` with their words in `reason`, or `"ai"` with yours). Layer > page > project > `preserve`.
+- **A style or art direction is never permission.** Real corners beyond 3%, rotation, perspective, cropping and covering each need the user's explicit words, recorded per screenshot with `set_asset_protection {grant:{effect, authorization}}`. Ask separately from the style question.
+- When `validate_design` or `export_design` returns `screenDisplayNotice`, tell the user what differs and how to get what they asked for. After export, summarise each screenshot's `screenPresentation` (mode, radius, alterations, integrity) in a sentence.
+
+## ShotLuma Studio and feedback
+
+- Offer `open_studio {project}` when the user wants to look, compare, pick, adjust copy/colors, choose the screenshot display visually or leave notes. Give them the returned link; it runs only on their computer.
+- Their actions are saved in the project. When they say they are done (or "continue"), call `get_studio_feedback`, act on each open item, then `resolve_studio_feedback` with a short note per item. Never assume you will be notified.
+- Studio edits and yours are both versioned: use `expectedRevision`; on `REVISION_CONFLICT` re-read and redo. `manage_history` lists, undoes and restores versions.
 
 ## Good habits
 
