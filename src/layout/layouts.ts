@@ -174,7 +174,9 @@ export function generateLayouts(request: LayoutRequest): LayoutVariant[] {
   const body = vs?.typography?.body
   const headingFont = heading?.fontFamily ?? request.brand?.fonts?.['heading'] ?? 'system-ui, sans-serif'
   const bodyFont = body?.fontFamily ?? request.brand?.fonts?.['body'] ?? headingFont
-  const screenDisplay = request.screenDisplay ?? vs?.device?.screenDisplay
+  // An explicit request is written on each device. Otherwise a saved screen-display preference
+  // (project/page) is inherited at render time, so nothing is written; 0.3 behaviour without one.
+  const screenDisplay = request.screenDisplay ?? (vs?.screenDisplayPreference ? undefined : vs?.device?.screenDisplay)
   const frameOptions: FrameOpts = screenDisplay ? { screenDisplay } : {}
   const frameColor = request.frameColor ?? vs?.device?.color ?? '#1c1c1e'
   const decorate = vs?.decoration?.density !== 'none'

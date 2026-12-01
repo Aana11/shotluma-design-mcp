@@ -12,8 +12,9 @@ import { DesignError } from '../errors.js'
 import { deviceGeometryFor, deviceWidthForHeight, flattenLayers, screenAspectFor, sourceAspect, type AssetLookup } from './geometry.js'
 import { newId } from './ids.js'
 import { checkLayerPolicy, layerAssetId, type PolicyViolation } from './protection.js'
+import { effectivePage } from '../presentation/screen-display.js'
 import {
-  Background, Brand, GRANTABLE_EFFECTS, Id, Layer, Page, PagePreview, Project, VisualSystem,
+  Background, Brand, GRANTABLE_EFFECTS, Id, Layer, Page, PagePreview, Project, SCREEN_DISPLAYS, VisualSystem,
   type Asset, type GroupLayer, type Layer as LayerT, type Page as PageT, type Project as ProjectT,
 } from './schema.js'
 
@@ -95,6 +96,15 @@ export const Operation = z.discriminatedUnion('op', [
     authorization: z.string().min(3).max(500).optional().describe('Required when disabling protection.'),
   }),
   z.object({ op: z.literal('rename_project'), name: z.string().min(1).max(120) }),
+  z.object({
+    op: z.literal('set_screen_display'),
+    scope: z.enum(['project', 'page', 'layer']),
+    pageId: Id.optional().describe('Required for scope page/layer.'),
+    layerId: Id.optional().describe('Device layer, required for scope layer.'),
+    mode: z.enum(SCREEN_DISPLAYS).nullable().describe('null clears the choice so the level above applies.'),
+    source: z.enum(['user', 'ai', 'art-direction']).default('ai').describe('user = the user chose it; ai = your recommendation.'),
+    reason: z.string().max(300).optional().describe('Plain-language reason shown to the user.'),
+  }).describe('Screen display preference. Never grants a protection effect.'),
 ])
 export type Operation = z.infer<typeof Operation>
 
@@ -187,8 +197,12 @@ function walkLayers(layers: LayerT[], visit: (layer: LayerT) => void): void {
 export function normalizeProject(project: ProjectT): void {
   const lookup = assetLookup(project)
   for (const page of project.pages) {
+    // Heights follow the drawn (inherited) screen display, so stored sizes match the render.
+    const drawn = new Map<string, LayerT>()
+    walkLayers(effectivePage(project, page).layers, (layer) => drawn.set(layer.id, layer))
     walkLayers(page.layers, (layer) => {
-      if (layer.type === 'device') layer.height = round3(deviceGeometryFor(layer, lookup).height)
+      const view = drawn.get(layer.id)
+      if (layer.type === 'device' && view?.type === 'device') layer.height = round3(deviceGeometryFor(view, lookup).height)
     })
   }
 }
@@ -515,6 +529,50 @@ function applyOne(project: ProjectT, op: Operation, changed: Set<string>, limits
     case 'rename_project': {
       project.name = op.name
       return { summary: `Renamed project to "${op.name}".` }
+    }
+    case 'set_screen_display': {
+      const choice = op.mode === null ? undefined : { mode: op.mode, source: op.source, ...(op.reason ? { reason: op.reason } : {}), decidedAt: now() }
+      let target: string
+      if (op.scope === 'project') {
+        if (choice) {
+          project.visualSystem ??= parseOrThrow(VisualSystem, { direction: 'auto', status: 'proposed' }, 'visualSystem')
+          project.visualSystem.screenDisplayPreference = choice
+        } else if (project.visualSystem) {
+          delete project.visualSystem.screenDisplayPreference
+        }
+        for (const page of project.pages) changed.add(page.id)
+        target = 'project'
+      } else {
+        if (!op.pageId) throw new DesignError('INVALID_INPUT', `set_screen_display scope "${op.scope}" needs pageId.`)
+        const page = getPage(project, op.pageId)
+        if (op.scope === 'page') {
+          if (choice) page.screenDisplay = choice
+          else delete page.screenDisplay
+          target = `page ${page.id}`
+        } else {
+          if (!op.layerId) throw new DesignError('INVALID_INPUT', 'set_screen_display scope "layer" needs layerId.')
+          const found = locate(page.layers, op.layerId)
+          if (!found || found.layer.type !== 'device') throw new DesignError('LAYER_NOT_FOUND', `Device layer ${op.layerId} does not exist on page ${page.id}.`)
+          const options = found.layer.frameOptions
+          if (choice) {
+            options.screenDisplay = choice.mode
+            options.screenDisplaySource = choice.source
+            if (choice.reason) options.screenDisplayReason = choice.reason
+            else delete options.screenDisplayReason
+          } else {
+            delete options.screenDisplay
+            delete options.screenDisplaySource
+            delete options.screenDisplayReason
+            options.screenCorners = 'auto'
+          }
+          target = `layer ${found.layer.id}`
+        }
+        changed.add(page.id)
+      }
+      const label = choice ? `${choice.mode} (${choice.source})` : 'cleared (inherits)'
+      project.audit.push({ at: now(), action: 'set_screen_display', detail: `${target}: ${label}${op.reason ? `; ${op.reason.slice(0, 200)}` : ''}` })
+      const note = choice?.mode === 'rounded' ? ' No permission was recorded: protected screenshots without a cornerRadius grant keep corners limited to 3%.' : ''
+      return { summary: `Screen display for ${target}: ${label}.${note}` }
     }
   }
 }

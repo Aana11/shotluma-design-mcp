@@ -19,6 +19,8 @@ import { Renderer, type RenderOutput } from '../renderer/renderer.js'
 import { PathGuard } from '../security/paths.js'
 import { DESIGN_FILE, initProjectDir, loadProject, projectExists, saveProject } from '../project/store.js'
 import { listVisualStyles } from '../style/visual-styles.js'
+import { effectiveProject, presentationReport, SCREEN_DISPLAY_GUIDE, type PresentationEntry } from '../presentation/screen-display.js'
+import { displayPreviewSheet, previewScreenDisplay } from '../presentation/display-preview.js'
 import { checkFidelity, type FidelityReport } from '../validation/fidelity.js'
 import { checkAssetFiles, integrityIssues, referencedAssetIds, validatePage, type Issue } from '../validation/validate.js'
 
@@ -509,7 +511,10 @@ export class DesignService {
   // ---------------------------------------------------------------------------
 
   async inspectDesign(input: { project: string; pageId?: string; measure?: boolean; layerIds?: string[] }) {
-    const { dir, project } = await this.load(input.project)
+    const { dir, project: stored } = await this.load(input.project)
+    // Everything below reads the drawn view (inherited screen display resolved); stored is never modified.
+    const project = effectiveProject(stored)
+    const storedPage = (id: string) => stored.pages.find((page) => page.id === id)!
     let pages = this.pagesOf(project, input.pageId ? [input.pageId] : undefined)
     const wanted = input.layerIds && input.layerIds.length > 0 ? new Set(input.layerIds) : undefined
     if (wanted) {
@@ -545,6 +550,7 @@ export class DesignService {
             .map((layer): Record<string, unknown> => ({ ...layer, spec: stripChildren(specs.get(layer["id"] as string)) })),
           overlaps: overlapsOf(project, page, render).filter((item) => wanted.has(item.above) || wanted.has(item.below)),
           issues: issues.filter((issue) => issue.layerId !== undefined && wanted.has(issue.layerId)),
+          screenPresentation: presentationReport(stored, storedPage(page.id), { issues }).filter((entry) => wanted.has(entry.layerId)),
           ...(measureError ? { measureError } : {}),
         })
         continue
@@ -554,6 +560,7 @@ export class DesignService {
         layers: this.describeLayers(project, page, render),
         overlaps: overlapsOf(project, page, render),
         issues,
+        screenPresentation: presentationReport(stored, storedPage(page.id), { issues }),
         ...(measureError ? { measureError } : {}),
       })
     }
@@ -565,6 +572,7 @@ export class DesignService {
       visualSystem: project.visualSystem,
       assets: project.assets.map((asset) => this.assetSummary(asset)),
       pages: out,
+      screenDisplayPrecedence: SCREEN_DISPLAY_GUIDE.precedence,
     }
   }
 
@@ -573,7 +581,8 @@ export class DesignService {
   // ---------------------------------------------------------------------------
 
   async renderPreview(input: { project: string; pageIds?: string[]; mode?: 'full' | 'layout'; returnImage?: 'none' | 'layout' | 'full'; userConsent?: string; comparisonSheet?: boolean }) {
-    const { dir, project } = await this.load(input.project)
+    const { dir, project: stored } = await this.load(input.project)
+    const project = effectiveProject(stored)
     const pages = this.pagesOf(project, input.pageIds)
     if (pages.length > this.config.limits.maxPagesPerExport) throw new DesignError('TOO_MANY_PAGES', `At most ${this.config.limits.maxPagesPerExport} pages per call.`)
     const returnImage = input.returnImage ?? 'none'
@@ -607,6 +616,7 @@ export class DesignService {
         fonts: render.fonts,
         summary: summarizeIssues(issues),
         issues,
+        screenPresentation: presentationReport(stored, stored.pages.find((p) => p.id === page.id)!, { issues }),
       })
       if (returnImage !== 'none') {
         let png = render.png!
@@ -659,11 +669,39 @@ export class DesignService {
   }
 
   // ---------------------------------------------------------------------------
+  // 8b. preview_screen_display
+  // ---------------------------------------------------------------------------
+
+  /** Real-render zoom comparison of the screen display modes for one device. Writes one sheet to previews/. */
+  async previewScreenDisplay(input: { project: string; pageId?: string; layerId?: string }) {
+    const { dir, project } = await this.load(input.project)
+    const preview = await previewScreenDisplay(this.renderer, dir, project, input)
+    const sheet = await displayPreviewSheet(preview)
+    const file = path.join(dir, 'previews', `screen-display-${preview.layerId}-r${project.revision}.png`)
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(file, sheet)
+    const { panels, ...rest } = preview
+    return {
+      ...rest,
+      sheet: file,
+      panels: panels.map(({ png: _png, ...panel }) => panel),
+      cornerContentMeaning: {
+        plain: 'The corners real device corners would hide are plain background: "rounded" hides nothing meaningful.',
+        'some-content': 'A little content sits in the corners: "rounded" hides small details; check the sheet.',
+        content: 'Visible content sits in the corners: "rounded" would hide it. Prefer "preserve" or "rectangle".',
+      }[preview.cornerContent.verdict],
+      guide: SCREEN_DISPLAY_GUIDE,
+      howToApply: 'Show the user the sheet path and the plain explanation, recommend one mode with a reason, then save their answer with apply_operations → set_screen_display {scope:"project"|"page"|"layer", mode, source:"user"|"ai", reason}. "rounded" on a protected screenshot also needs set_asset_protection {grant:{effect:"cornerRadius", authorization:"<user words>"}} — ask separately; choosing the mode is not permission.',
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // 9. validate_design
   // ---------------------------------------------------------------------------
 
   async validateDesign(input: { project: string; pageIds?: string[]; pixelCheck?: boolean }) {
-    const { dir, project } = await this.load(input.project)
+    const { dir, project: stored } = await this.load(input.project)
+    const project = effectiveProject(stored)
     const pages = this.pagesOf(project, input.pageIds)
     const integrity = await checkAssetFiles(dir, project, referencedAssetIds(project, pages))
     const issues: Issue[] = integrityIssues(integrity)
@@ -683,6 +721,7 @@ export class DesignService {
     }
     if (pages.length === 0) issues.push({ severity: 'error', code: 'NO_PAGES', message: 'The project has no pages.' })
     const summary = summarizeIssues(issues)
+    const screenPresentation = Object.fromEntries(pages.map((page) => [page.id, presentationReport(stored, stored.pages.find((p) => p.id === page.id)!, { integrity, fidelity: fidelity[page.id] ?? [], issues: issues.filter((issue) => issue.pageId === page.id) })]))
     return {
       projectId: project.id,
       revision: project.revision,
@@ -691,6 +730,8 @@ export class DesignService {
       issues,
       assetIntegrity: integrity,
       fidelity,
+      screenPresentation,
+      ...mismatchNotice(screenPresentation),
     }
   }
 
@@ -707,7 +748,8 @@ export class DesignService {
     verifyFidelity?: boolean
     zipName?: string
   }) {
-    const { dir, project } = await this.load(input.project)
+    const { dir, project: stored } = await this.load(input.project)
+    const project = effectiveProject(stored)
     const explicit = Boolean(input.pageIds && input.pageIds.length > 0)
     const candidates = this.pagesOf(project, input.pageIds)
     // Direction previews are working material: exported only when named explicitly.
@@ -757,6 +799,9 @@ export class DesignService {
       planned.push({ file: path.join(outDir, `${safeName(input.zipName ?? project.name)}.zip`), data })
     }
     const projectCopy = formats.has('project') ? path.join(outDir, `${safeName(project.name)}.shotluma`) : undefined
+    const screenPresentation = Object.fromEntries(rendered.map((item) => [item.page.id, presentationReport(stored, stored.pages.find((p) => p.id === item.page.id)!, { integrity, fidelity: item.fidelity, issues: item.issues })]))
+    const reportFile = path.join(outDir, EXPORT_REPORT)
+    planned.push({ file: reportFile, data: Buffer.alloc(0) })
 
     if (!input.overwrite) {
       const conflicts: string[] = []
@@ -769,6 +814,7 @@ export class DesignService {
     await fs.mkdir(outDir, { recursive: true })
     const files: { path: string; format: string; bytes: number; width?: number; height?: number; pageId?: string }[] = []
     for (const [index, item] of planned.entries()) {
+      if (item.file === reportFile) continue
       await fs.writeFile(item.file, item.data)
       if (item.file.endsWith('.png')) {
         const meta = await sharp(item.data).metadata()
@@ -780,9 +826,22 @@ export class DesignService {
       }
     }
     if (projectCopy) {
-      await copyProject(dir, project, projectCopy)
+      await copyProject(dir, stored, projectCopy)
       files.push({ path: projectCopy, format: 'project', bytes: 0 })
     }
+    const report = {
+      generator: 'shotluma-design-mcp',
+      projectId: project.id,
+      projectName: project.name,
+      revision: project.revision,
+      exportedAt: new Date().toISOString(),
+      files: files.map((file) => ({ ...file, path: path.basename(file.path) })),
+      assetIntegrity: integrity,
+      screenPresentation,
+      warnings: rendered.flatMap((item) => item.issues.filter((issue) => issue.severity === 'warning')),
+    }
+    const reportData = Buffer.from(`${JSON.stringify(report, null, 2)}\n`)
+    await fs.writeFile(reportFile, reportData)
     await this.withLock(dir, async () => {
       const fresh = (await this.load(dir)).project
       fresh.audit.push({ at: new Date().toISOString(), action: 'export', detail: `${files.length} file(s) to ${outDir} (revision ${project.revision})` })
@@ -799,6 +858,9 @@ export class DesignService {
         fidelity: Object.fromEntries(rendered.map((item) => [item.page.id, item.fidelity])),
         warnings: rendered.flatMap((item) => item.issues.filter((issue) => issue.severity === 'warning')),
       },
+      screenPresentation,
+      ...mismatchNotice(screenPresentation),
+      report: reportFile,
     }
   }
 }
@@ -813,6 +875,14 @@ const stripChildren = (layer: Layer | undefined) => {
 }
 
 const TRASH_DIR = '.shotluma-trash'
+const EXPORT_REPORT = 'shotluma-export-report.json'
+
+/** Top-level notice when any screenshot is drawn differently from what was requested. */
+function mismatchNotice(report: Record<string, PresentationEntry[]>): { screenDisplayNotice?: string } {
+  const mismatches = Object.values(report).flat().filter((entry) => !entry.matchesRequest)
+  if (mismatches.length === 0) return {}
+  return { screenDisplayNotice: `Tell the user: ${mismatches.map((entry) => `${entry.layerId}: ${entry.mismatch}`).join(' ')} To get the requested look, ask the user for the cornerRadius permission for that screenshot (set_asset_protection), or use "preserve".` }
+}
 const MAX_LISTED_PROJECTS = 200
 const MAX_VISITED_DIRS = 5000
 

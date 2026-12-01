@@ -162,7 +162,7 @@ export function createMcpServer(service: DesignService): McpServer {
 
   server.registerTool('inspect_design', {
     title: 'Inspect design',
-    description: 'READ the design as structured data (no image file is written): layer tree in paint order with browser-measured bounds, text lines and overflow, fonts, overlaps, screenshot scale and screen display, issues. Use it to decide the next edit; pass layerIds to fetch just those layers (including their full stored spec for update_layer). To SEE the design use render_preview; to decide whether it may be exported use validate_design.',
+    description: 'READ the design as structured data (no image file is written): layer tree in paint order with browser-measured bounds, text lines and overflow, fonts, overlaps, screenshot scale and screen display, issues. Use it to decide the next edit; pass layerIds to fetch just those layers (including their full stored spec for update_layer). screenPresentation explains, for each screenshot, the requested vs drawn screen display and any alteration. To SEE the design use render_preview; to decide whether it may be exported use validate_design.',
     inputSchema: {
       project: projectRef,
       pageId: z.string().optional().describe('One page; default all pages.'),
@@ -199,9 +199,20 @@ export function createMcpServer(service: DesignService): McpServer {
     return result
   })
 
+  server.registerTool('preview_screen_display', {
+    title: 'Compare screen display modes',
+    description: 'Show the user, with real renders, what each screen display mode does to one device\'s screenshot: original vs rectangle / preserve (complete) / rounded (real corners), enlarged at the top-left corner with the hidden corner area outlined in red. Also reports the current requested and drawn mode and who chose it, whether rounded needs the cornerRadius permission, and whether the screenshot\'s corners contain content that rounded would hide. Writes one PNG sheet to previews/ and returns its path (no image content). Read-only for the design. Use it before recommending "rounded", or when the user asks what the options mean.',
+    inputSchema: {
+      project: projectRef,
+      pageId: z.string().optional(),
+      layerId: z.string().optional().describe('Device layer; default the first device with a screenshot.'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (args) => run('preview_screen_display', () => service.previewScreenDisplay(args)))
+
   server.registerTool('validate_design', {
     title: 'Validate design',
-    description: 'GATE before export: answers "may this be exported?" with exportReady and graded issues (error blocks export / warning / suggestion / info). Checks asset existence and SHA-256, protected content (stretch, crop, rotation, occlusion, opacity, with a pixel comparison against an isolated reference render), text clipping/overflow/overlap, fonts, empty zones, contrast and visual-system consistency. Slower than inspect_design; writes nothing.',
+    description: 'GATE before export: answers "may this be exported?" with exportReady and graded issues (error blocks export / warning / suggestion / info). Checks asset existence and SHA-256, protected content (stretch, crop, rotation, occlusion, opacity, with a pixel comparison against an isolated reference render), text clipping/overflow/overlap, fonts, empty zones, contrast and visual-system consistency. Also returns screenPresentation per screenshot (requested vs drawn screen display, who chose it and why, corner radius and hidden area, rotation/perspective/crop/cover/resampling, permissions, hash check) and screenDisplayNotice when something is drawn differently from what was requested — tell the user. Slower than inspect_design; writes nothing.',
     inputSchema: {
       project: projectRef,
       pageIds: z.array(z.string()).optional(),
@@ -212,7 +223,7 @@ export function createMcpServer(service: DesignService): McpServer {
 
   server.registerTool('export_design', {
     title: 'Export design',
-    description: 'Deliver the final files: exact-size PNGs, a ZIP of them, and/or a re-editable project copy. Runs the integrity gate (asset hashes, protected-pixel fidelity) first and refuses on errors. Direction-preview pages are skipped unless named in pageIds. Writes to a new timestamped folder under exports/ unless outputDir is given; never overwrites files unless overwrite is true (only when the user asked).',
+    description: 'Deliver the final files: exact-size PNGs, a ZIP of them, and/or a re-editable project copy. Runs the integrity gate (asset hashes, protected-pixel fidelity) first and refuses on errors. Direction-preview pages are skipped unless named in pageIds. Writes to a new timestamped folder under exports/ unless outputDir is given; never overwrites files unless overwrite is true (only when the user asked). Also writes shotluma-export-report.json (integrity, per-screenshot presentation and permissions, warnings); summarise its screenPresentation for the user.',
     inputSchema: {
       project: projectRef,
       pageIds: z.array(z.string()).optional().describe('Pages to export (default all).'),
