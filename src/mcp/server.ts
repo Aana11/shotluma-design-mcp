@@ -4,7 +4,7 @@
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { ASSET_PURPOSES, DEVICE_FRAMES, SCREEN_DISPLAYS, VISUAL_STYLE_IDS } from '../engine/schema.js'
+import { ART_DIRECTION_IDS, ASSET_PURPOSES, COMPOSITION_IDS, DEVICE_FRAMES, PRESENTATION_IDS, SCREEN_DISPLAYS, VISUAL_STYLE_IDS } from '../engine/schema.js'
 import { DesignError } from '../errors.js'
 import { DESIGN_GUIDELINES, OPERATIONS_REFERENCE, SERVER_INSTRUCTIONS } from '../guidelines/guidelines.js'
 import { listVisualStyles } from '../style/visual-styles.js'
@@ -36,6 +36,20 @@ async function run(name: string, task: () => Promise<unknown> | unknown): Promis
 }
 
 const projectRef = z.string().min(1).describe('Project id returned by create_project/open_project in this session, or the project directory path.')
+const comboSchema = z.object({
+  artDirection: z.enum(ART_DIRECTION_IDS),
+  composition: z.enum(COMPOSITION_IDS).optional().describe('Default: the art direction\'s default composition.'),
+  presentation: z.enum(PRESENTATION_IDS).optional().describe('Default: the art direction\'s default presentation.'),
+  secondaryArtDirection: z.enum(ART_DIRECTION_IDS).optional().describe('Mix in the light/material of a second direction (not its structure).'),
+  visualStyles: z.array(z.enum(VISUAL_STYLE_IDS)).max(3).optional().describe('Default: the saved visual system styles.'),
+})
+const copySchema = z.object({
+  headline: z.string().max(200).optional().describe('One idea; "\\n" for intentional line breaks.'),
+  subheadline: z.string().max(300).optional(),
+  eyebrow: z.string().max(40).optional().describe('Short category/label word.'),
+  features: z.array(z.string().max(60)).max(3).optional().describe('Callout labels (feature-callout).'),
+})
+
 const pageSpec = z.object({
   id: z.string().optional(),
   name: z.string().optional(),
@@ -124,6 +138,45 @@ export function createMcpServer(service: DesignService): McpServer {
     },
     annotations: { readOnlyHint: true },
   }, (args) => run('list_visual_styles', () => service.listVisualStyles(args)))
+
+  server.registerTool('list_art_directions', {
+    title: 'List art directions',
+    description: 'The art-direction system: four combinable dimensions — visual style (list_visual_styles), composition (structure), art direction (space, light, material, typographic attitude: cinematic-hero, floating-layers, typography-driven, product-sculpture, feature-focus, creative-collage, future-material, neo-brutalism, continuous-story, organic-art) and presentation (device-hero, device-pair, frameless-card, card-stack, feature-callout, screen-sequence) — with principles, fit, primitives, risks and which expressions need a protection permission. Read-only.',
+    inputSchema: { detail: z.enum(['summary', 'full']).optional() },
+    annotations: { readOnlyHint: true },
+  }, (args) => run('list_art_directions', () => service.listArtDirections(args)))
+
+  server.registerTool('generate_candidates', {
+    title: 'Generate art-direction candidates',
+    description: 'Build 2–4 candidate pages for one page, each a different art-direction combination, from the SAME canvas, screenshots and copy, so the user compares expression and composition (never only color or font: two candidates may not share an art direction). Colors come from the screenshots or the saved visual system; output is ordinary editable layers. Candidates are preview pages (export skips them). Never grants anything: expressions needing tilt/perspective/crop/overlap/real corners are toned down and listed in "degraded" unless the user granted them. Then: render_preview {comparisonSheet:true} or open_studio, and manage_candidates.',
+    inputSchema: {
+      project: projectRef,
+      pageId: z.string().optional().describe('Source page: its canvas, screenshots and copy are reused.'),
+      width: z.number().int().optional(),
+      height: z.number().int().optional(),
+      assetIds: z.array(z.string()).optional().describe('Screenshots to use (default: those on pageId, else all screenshots).'),
+      text: copySchema.optional(),
+      combos: z.array(comboSchema).max(6).optional().describe('Combinations to build. Default: contrasting ones chosen from the visual system.'),
+      count: z.number().int().min(2).max(4).optional().describe('Number of automatic candidates (default 3).'),
+      rationales: z.array(z.string().max(600)).optional().describe('One short "why this fits" per combo, shown to the user.'),
+      expectedRevision: z.number().int().optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, (args) => run('generate_candidates', () => service.generateCandidates(args)))
+
+  server.registerTool('compose_series', {
+    title: 'Compose a series with one art direction',
+    description: 'Build or rebuild several pages with one art-direction combination (default: the one saved in visualSystem.art by selecting a candidate), so the series shares light, material, type and palette; offset compositions alternate sides, continuous-story slices one panorama across the pages. Existing pages listed by pageId are replaced (their layers are rebuilt); new pages are added. Never grants anything.',
+    inputSchema: {
+      project: projectRef,
+      combo: comboSchema.optional(),
+      pages: z.array(z.object({ pageId: z.string().optional(), name: z.string().max(120).optional(), assetIds: z.array(z.string()).optional(), text: copySchema.optional() })).min(1).max(20),
+      width: z.number().int().optional(),
+      height: z.number().int().optional(),
+      expectedRevision: z.number().int().optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, (args) => run('compose_series', () => service.composeSeries(args)))
 
   server.registerTool('generate_layout', {
     title: 'Generate layout variants',

@@ -503,7 +503,13 @@ export function buildPageHtml(page: Page, assets: Asset[], options: HtmlOptions)
     .map((asset) => `@font-face{font-family:"${asset.fontFamily}";src:url(${RENDER_ORIGIN}/font/${asset.id}) format("${FONT_FORMAT[asset.mime] ?? 'truetype'}");font-display:block}`)
     .join('\n')
   const isolate = options.isolateLayerId
-    ? `#canvas, #canvas *{visibility:hidden !important}#canvas img[data-protected-content="${options.isolateLayerId}"]{visibility:visible !important}`
+    // Reference render for the fidelity check: only this layer's protected pixels. Other layers stay
+    // in the tree at near-zero opacity (not hidden), so effects such as blend modes keep Chromium on
+    // the same compositing path as the final render; a layer drawn over the screenshot still differs by 99% of its strength.
+    ? `#canvas .bg{visibility:hidden !important}`
+      + `#canvas .L:not([data-layer-id="${options.isolateLayerId}"]):not(:has([data-layer-id="${options.isolateLayerId}"])){opacity:0.01 !important}`
+      + `#canvas [data-layer-id="${options.isolateLayerId}"] *{visibility:hidden !important}`
+      + `#canvas img[data-protected-content="${options.isolateLayerId}"]{visibility:visible !important}`
     : ''
   const css = `
 ${fontFaces}

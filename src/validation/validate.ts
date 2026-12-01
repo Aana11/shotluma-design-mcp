@@ -156,7 +156,14 @@ export function validatePage(project: Project, page: Page, evidence: PageEvidenc
           return intersectionArea(rectCorners({ x: b.x - dx, y: b.y - dy, width: b.width + 2 * dx, height: b.height + 2 * dy }), polygon) > 0
         })
         .map((other) => other.layer.id)
-      const culprit = suspects.length > 0 ? ` Likely cause: the shadow or blur of ${suspects.join(', ')} — reduce its blur/offset or add space.` : ' Something (often a shadow or a blurred glow) is drawn over it.'
+      const blendBelow = visible
+        .filter((other) => other.order < flat.order && other.layer.type === 'shape' && other.layer.backdropBlur && intersectionArea(rectCorners(other.bounds), polygon) > 0)
+        .map((other) => other.layer.id)
+      const culprit = suspects.length > 0
+        ? ` Likely cause: the shadow or blur of ${suspects.join(', ')} — reduce its blur/offset or add space.`
+        : blendBelow.length > 0
+          ? ` Likely cause: frosted glass (backdropBlur) on ${blendBelow.join(', ')} underneath it changes how the screenshot is rasterized — remove backdropBlur there or move it out from under the screenshot.`
+          : ' Something (often a shadow or a blurred glow) is drawn over it.'
       push({ severity: 'error', code: 'PROTECTED_PIXELS_ALTERED', message: `${report.occlusion.mismatchedPixels} of ${report.occlusion.comparedPixels} protected pixels of layer ${flat.layer.id} differ from the isolated reference render (max channel diff ${report.occlusion.maxChannelDiff}).${culprit}`, layerId: flat.layer.id, assetId: asset.id })
     }
     if (report && !report.source.pass) {

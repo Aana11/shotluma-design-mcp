@@ -21,6 +21,13 @@ import { DESIGN_FILE, initProjectDir, loadProject, projectExists, saveProject } 
 import { listVisualStyles } from '../style/visual-styles.js'
 import { effectiveProject, presentationReport, SCREEN_DISPLAY_GUIDE, type PresentationEntry } from '../presentation/screen-display.js'
 import { displayPreviewSheet, previewScreenDisplay } from '../presentation/display-preview.js'
+import { ART_DIRECTIONS, listArtDirections } from '../art/catalog.js'
+import { assertDistinct, autoCombos, completeCombo, LETTERS, screenshotsFor, seedOf, textFromPage, type ComboInput } from '../art/candidates.js'
+import { compose, type ComposeText } from '../art/composer.js'
+import { platformFonts } from '../art/fonts.js'
+import { derivePalette, productColors } from '../art/palette.js'
+import { readVerifiedAsset } from '../renderer/renderer.js'
+import type { ArtCombo } from '../engine/schema.js'
 import { checkFidelity, type FidelityReport } from '../validation/fidelity.js'
 import { checkAssetFiles, integrityIssues, referencedAssetIds, validatePage, type Issue } from '../validation/validate.js'
 
@@ -340,6 +347,144 @@ export class DesignService {
 
   listVisualStyles(input: { ids?: string[]; detail?: 'summary' | 'full' } = {}) {
     return listVisualStyles(input)
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4c. art directions: list_art_directions / generate_candidates / compose_series
+  // ---------------------------------------------------------------------------
+
+  listArtDirections(input: { detail?: 'summary' | 'full' } = {}) {
+    return listArtDirections(input)
+  }
+
+  /**
+   * One candidate page per art-direction combination, built from the same canvas, screenshots
+   * and copy, marked as direction previews (export skips them). Applied atomically.
+   */
+  async generateCandidates(input: {
+    project: string
+    pageId?: string
+    width?: number
+    height?: number
+    assetIds?: string[]
+    text?: ComposeText
+    combos?: ComboInput[]
+    count?: number
+    rationales?: string[]
+    createdBy?: 'ai' | 'user' | 'studio'
+    expectedRevision?: number
+  }) {
+    const { dir, project } = await this.load(input.project)
+    const source = input.pageId ? this.pagesOf(project, [input.pageId])[0] : undefined
+    const width = input.width ?? source?.width
+    const height = input.height ?? source?.height
+    if (!width || !height) throw new DesignError('INVALID_INPUT', 'Give pageId (its canvas, screenshots and copy are reused) or width + height.')
+    const shots = screenshotsFor(project, source, input.assetIds)
+    const styles = project.visualSystem?.styles ?? []
+    const combos: ArtCombo[] = input.combos && input.combos.length > 0
+      ? input.combos.map((combo) => completeCombo(combo, styles, shots.length))
+      : autoCombos(Math.max(2, Math.min(input.count ?? 3, 4)), styles, shots.length)
+    if (combos.length > 6) throw new DesignError('INVALID_INPUT', 'At most 6 candidates per round.')
+    const notes = assertDistinct(combos)
+    const colors = await productColors(await readVerifiedAsset(dir, shots[0]!))
+    if (colors.placeholderAccent) notes.push('The screenshots have no saturated color; a neutral blue accent is used. Give brand colors (set_visual_system palette.accent) for a better match.')
+    const text: ComposeText = { ...textFromPage(source), ...(input.text ?? {}) }
+    const pageChoice = source?.screenDisplay
+    const display: ScreenDisplay = pageChoice?.mode ?? project.visualSystem?.screenDisplayPreference?.mode ?? 'preserve'
+    const round = newId('rd')
+    const createdAt = new Date().toISOString()
+    const operations: Record<string, unknown>[] = []
+    const summaries: Record<string, unknown>[] = []
+    combos.forEach((combo, index) => {
+      const palette = derivePalette(colors, combo.artDirection, combo.visualStyles, project.visualSystem)
+      const result = compose({
+        width, height, text, combo, palette, fonts: platformFonts(), display,
+        items: shots.map((asset) => ({ assetId: asset.id, aspect: asset.width / Math.max(1, asset.height), protected: asset.protection.enabled, grants: Object.keys(asset.protection.grants) as never })),
+        seed: seedOf(`${round}:${index}`),
+      })
+      const pageId = newId('pg')
+      const label = `${LETTERS[index]} · ${ART_DIRECTIONS[combo.artDirection].name}`
+      const rationale = input.rationales?.[index]
+      operations.push({
+        op: 'add_page',
+        page: {
+          id: pageId, name: `Candidate ${LETTERS[index]} — ${ART_DIRECTIONS[combo.artDirection].name}`, width, height, background: result.background,
+          preview: { direction: combo.artDirection, label, candidate: { round, combo, status: 'proposed', createdBy: input.createdBy ?? 'ai', createdAt, ...(source ? { sourcePageId: source.id } : {}), ...(rationale ? { rationale } : {}), ...(result.degraded.length > 0 ? { degraded: result.degraded } : {}) } },
+        },
+      })
+      if (pageChoice) operations.push({ op: 'set_screen_display', scope: 'page', pageId, mode: pageChoice.mode, source: pageChoice.source, ...(pageChoice.reason ? { reason: pageChoice.reason } : {}) })
+      operations.push(...result.layers.map((layer) => ({ op: 'add_layer', pageId, layer })))
+      summaries.push({ pageId, label, combo, notes: result.notes, degraded: result.degraded })
+    })
+    const applied = await this.applyOperations({ project: dir, operations, ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}) })
+    return {
+      projectId: project.id,
+      revision: applied.revision,
+      round,
+      candidates: summaries,
+      notes,
+      next: 'render_preview {pageIds:[…candidate ids], comparisonSheet:true} (or open_studio) so the user can compare; then manage_candidates {action:"select"} with their choice, or generate a mix (combos with the composition of one and the artDirection of another, or secondaryArtDirection). Candidates are preview pages: export skips them until selected and promoted.',
+    }
+  }
+
+  /**
+   * Builds (or rebuilds) several pages with one art-direction combination, so a series shares
+   * light, material, type and palette. continuous-story slices one panorama across the pages.
+   */
+  async composeSeries(input: {
+    project: string
+    combo?: ComboInput
+    pages: { pageId?: string; name?: string; assetIds?: string[]; text?: ComposeText }[]
+    width?: number
+    height?: number
+    expectedRevision?: number
+  }) {
+    const { dir, project } = await this.load(input.project)
+    if (input.pages.length === 0) throw new DesignError('INVALID_INPUT', 'pages must list at least one page.')
+    const styles = project.visualSystem?.styles ?? []
+    const saved = project.visualSystem?.art
+    const comboInput: ComboInput | undefined = input.combo ?? (saved?.artDirection ? { artDirection: saved.artDirection, ...(saved.composition ? { composition: saved.composition } : {}), ...(saved.presentation ? { presentation: saved.presentation } : {}), ...(saved.secondaryArtDirection ? { secondaryArtDirection: saved.secondaryArtDirection } : {}) } : undefined)
+    if (!comboInput) throw new DesignError('INVALID_INPUT', 'No art direction: pass combo, or select a candidate first (manage_candidates select saves it to visualSystem.art).')
+    const existing = input.pages.map((spec) => (spec.pageId ? this.pagesOf(project, [spec.pageId])[0]! : undefined))
+    const width = input.width ?? existing.find(Boolean)?.width
+    const height = input.height ?? existing.find(Boolean)?.height
+    if (!width || !height) throw new DesignError('INVALID_INPUT', 'Give width + height for new pages (or include an existing pageId).')
+    const allShots = screenshotsFor(project, undefined)
+    const perPage = input.pages.map((spec, index) => screenshotsFor(project, existing[index], spec.assetIds ?? (existing[index] ? undefined : [allShots[index % allShots.length]!.id])))
+    const combo = completeCombo(comboInput, styles, Math.max(...perPage.map((list) => list.length)))
+    const colors = await productColors(await readVerifiedAsset(dir, perPage[0]![0]!))
+    const palette = derivePalette(colors, combo.artDirection, combo.visualStyles, project.visualSystem)
+    const operations: Record<string, unknown>[] = []
+    const summaries: Record<string, unknown>[] = []
+    const count = input.pages.length
+    input.pages.forEach((spec, index) => {
+      const page = existing[index]
+      const pageId = page?.id ?? spec.pageId ?? newId('pg')
+      const display: ScreenDisplay = page?.screenDisplay?.mode ?? project.visualSystem?.screenDisplayPreference?.mode ?? 'preserve'
+      const shots = perPage[index]!
+      const result = compose({
+        width: page?.width ?? width, height: page?.height ?? height,
+        text: { ...textFromPage(page), ...(spec.text ?? {}) }, combo, palette, fonts: platformFonts(), display,
+        items: shots.map((asset) => ({ assetId: asset.id, aspect: asset.width / Math.max(1, asset.height), protected: asset.protection.enabled, grants: Object.keys(asset.protection.grants) as never })),
+        seed: seedOf(`${project.id}:${combo.artDirection}`) + index,
+        series: { index, count },
+      })
+      if (page) {
+        operations.push(...page.layers.map((layer) => ({ op: 'remove_layer', pageId, layerId: layer.id })))
+        operations.push({ op: 'set_background', pageId, background: result.background })
+        if (spec.name) operations.push({ op: 'update_page', pageId, name: spec.name })
+      } else {
+        operations.push({ op: 'add_page', page: { id: pageId, name: spec.name ?? `${String(index + 1).padStart(2, '0')}`, width, height, background: result.background } })
+      }
+      operations.push(...result.layers.map((layer) => ({ op: 'add_layer', pageId, layer })))
+      summaries.push({ pageId, assets: shots.map((asset) => asset.id), notes: result.notes, degraded: result.degraded })
+    })
+    const art = { artDirection: combo.artDirection, composition: combo.composition, presentation: combo.presentation, ...(combo.secondaryArtDirection ? { secondaryArtDirection: combo.secondaryArtDirection } : {}) }
+    operations.push(project.visualSystem
+      ? { op: 'set_visual_system', patch: { art, ...(combo.visualStyles.length > 0 ? { styles: combo.visualStyles } : {}) } }
+      : { op: 'set_visual_system', visualSystem: { direction: 'auto', styles: combo.visualStyles, status: 'proposed', art } })
+    const applied = await this.applyOperations({ project: dir, operations, ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}) })
+    return { projectId: project.id, revision: applied.revision, combo, pages: summaries, next: 'render_preview the pages, then validate_design and export_design.' }
   }
 
   // ---------------------------------------------------------------------------
