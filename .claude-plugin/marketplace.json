@@ -12,7 +12,7 @@
       "name": "shotluma-design",
       "source": "./plugins/shotluma-design",
       "description": "Compose screenshots into designs and export pixel-exact PNGs, locally (Node.js 20.10+ and Chromium/Chrome/Edge required).",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "author": {
         "name": "Aana11"
       },

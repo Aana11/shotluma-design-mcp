@@ -7,7 +7,9 @@ The release workflow publishes the section matching the tag as the GitHub Releas
 
 ## [Unreleased]
 
-Planned as 0.4.0 "Art Direction & Local Studio". Not released; see [docs/ACCEPTANCE-0.4.md](docs/ACCEPTANCE-0.4.md) for what is verified and what is still open.
+## [0.4.0] - 2026-12-01
+
+"Art Direction & Local Studio": combinable art directions, transparent screenshot display decisions, version history and collaboration, and the optional local ShotLuma Studio (English and 简体中文). See [docs/ACCEPTANCE-0.4.md](docs/ACCEPTANCE-0.4.md) for what was verified and the known open items (Studio and browser launch on macOS/Linux/WSL tested by CI only, no real-user study yet).
 
 ### Added
 - Art-direction system with four combinable dimensions (visual style, composition, art direction, presentation): 10 art directions, 8 compositions, 6 presentations, each with design knowledge and a procedural composer that outputs editable layers. Colors derived from the screenshots or the saved visual system. Tools `list_art_directions`, `generate_candidates` (distinct directions per round), `manage_candidates` (select, reject, promote, mix, remove), `compose_series`.
@@ -89,7 +91,8 @@ Plugin release: ShotLuma Design can now be installed as a Codex plugin or a Clau
 ### Added
 - Initial MCP stdio design engine: projects, byte-exact asset import with protection, layout generation, structured operations, local headless rendering, inspection, validation with protected-pixel fidelity checks, PNG/ZIP/project export, CLI.
 
-[Unreleased]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Aana11/shotluma-design-mcp/releases/tag/v0.1.0

@@ -1,4 +1,4 @@
-# v0.4.0 acceptance report (pre-release)
+# v0.4.0 acceptance report
 
 Date: 2026-11-30 · Platform of this run: Windows 11 (x64), Node.js 24, Playwright-managed Chromium · Branch `feat/0.4.0-art-direction-studio` · Package version still `0.3.0` (no release made).
 
@@ -51,4 +51,4 @@ Design review of the sheets found and fixed during this run: CJK headlines fell 
 | Studio usability with real users | **Not verified** | — |
 | Fonts on macOS / Linux for the composer's stacks | **Not verified** | — |
 
-Nothing in this report should be read as a release: the version stays 0.3.0 until the open items are checked.
+0.4.0 was released on 2026-12-01 at the maintainer's decision with the open items above still open. CI on PR #6 later ran the full suite on Ubuntu (Node 20 and 22), macOS and Windows: all passed. The manual and real-user items remain to be checked.
