@@ -81,7 +81,9 @@ function lineCount(text: string, size: number, width: number, factor: number, tr
     let count = 1
     const tokens = paragraph.match(/[⺀-鿿가-힯豈-﫿＀-￯]|[^\s⺀-鿿가-힯豈-﫿＀-￯]+|\s+/g) ?? []
     for (const token of tokens) {
-      const w = [...token].reduce((sum, ch) => sum + (isCjk(ch) ? size : size * factor) + size * trackingEm, 0)
+      // CJK glyphs and full-width punctuation are a full em; a small margin keeps estimates from
+      // landing exactly on the limit (which would orphan the last character in the render).
+      const w = [...token].reduce((sum, ch) => sum + (isCjk(ch) ? size * 1.04 : size * factor) + size * Math.max(0, trackingEm), 0)
       widest = Math.max(widest, /\s/.test(token) ? 0 : w)
       if (line + w > width && line > 0 && !/^\s+$/.test(token)) {
         count += 1
@@ -96,12 +98,16 @@ function lineCount(text: string, size: number, width: number, factor: number, tr
 /** Estimated width of one unwrapped line. */
 const lineWidth = (text: string, size: number, factor: number) => [...text].reduce((sum, ch) => sum + (isCjk(ch) ? size : /\s/.test(ch) ? size * 0.3 : size * factor), 0)
 
+const NL = String.fromCharCode(10)
+
 export function fitFont(text: string, width: number, maxHeight: number, opts: { max: number; min: number; lineHeight: number; factor?: number; trackingEm?: number }): { size: number; lines: number } {
   const factor = opts.factor ?? 0.56
+  // Intentional line breaks are part of the design: each written line must fit on one line.
+  const written = text.includes(NL) ? text.split(NL).length : 0
   let size = opts.max
   for (let i = 0; i < 60; i += 1) {
-    const { lines, widest } = lineCount(text, size, width, factor, opts.trackingEm ?? 0)
-    if ((lines * size * opts.lineHeight <= maxHeight && widest <= width) || size <= opts.min) return { size: Math.round(Math.max(size, opts.min)), lines }
+    const { lines, widest } = lineCount(text, size, width * 0.97, factor, opts.trackingEm ?? 0)
+    if ((lines * size * opts.lineHeight <= maxHeight && widest <= width * 0.97 && (written === 0 || lines === written)) || size <= opts.min) return { size: Math.round(Math.max(size, opts.min)), lines }
     size *= 0.95
   }
   return { size: Math.round(opts.min), lines: lineCount(text, opts.min, width, factor, opts.trackingEm ?? 0).lines }
@@ -129,11 +135,11 @@ function skeleton(composition: ArtCombo['composition'], W: number, H: number, m:
   switch (composition) {
     case 'hero-center':
       return landscape
-        ? { title: { x: m, y: m, width: W - 2 * m, height: H * 0.2 }, align: 'center', hero: { x: W * 0.18, y: H * 0.27, width: W * 0.64, height: H * 0.73 - m }, side: 'center' }
+        ? { title: mirror({ x: m, y: H * 0.2, width: W * 0.38, height: H * 0.5 }), align: 'left', hero: mirror({ x: W * 0.44, y: m, width: W * 0.56 - m, height: H - 2 * m }), side: right }
         : { title: { x: m, y: m * 1.3, width: W - 2 * m, height: H * (portrait ? 0.19 : 0.22) }, align: 'center', hero: { x: m, y: H * (portrait ? 0.26 : 0.3), width: W - 2 * m, height: H * (portrait ? 0.74 : 0.7) - m }, side: 'center' }
     case 'offset-hero':
       return landscape
-        ? { title: mirror({ x: m, y: H * 0.2, width: W * 0.4, height: H * 0.32 }), align: 'left', hero: mirror({ x: W * 0.47, y: m, width: W * 0.53 - m, height: H - 2 * m }), aux: mirror({ x: m, y: H * 0.56, width: W * 0.4, height: H * 0.4 - m }), side: right }
+        ? { title: mirror({ x: m, y: H * 0.12, width: W * 0.4, height: H * 0.46 }), align: 'left', hero: mirror({ x: W * 0.47, y: m, width: W * 0.53 - m, height: H - 2 * m }), aux: mirror({ x: m, y: H * 0.62, width: W * 0.4, height: H * 0.38 - m }), side: right }
         : { title: mirror({ x: m, y: m * 1.3, width: W * 0.7, height: H * 0.2 }), align: 'left', hero: mirror({ x: W * 0.36, y: H * 0.25, width: W * 0.64 - m, height: H * 0.75 - m }), aux: mirror({ x: m, y: H * 0.34, width: W * 0.3, height: H * 0.56 }), side: right }
     case 'split-band':
       return landscape
@@ -145,7 +151,7 @@ function skeleton(composition: ArtCombo['composition'], W: number, H: number, m:
         : { title: mirror({ x: m, y: m * 1.3, width: W * 0.8, height: H * 0.22 }), align: 'left', hero: mirror({ x: W * 0.24, y: H * 0.3, width: W * 0.76 - m, height: H * 0.7 - m }), side: right, axisAngle: -16 }
     case 'layered-depth':
       return landscape
-        ? { title: { x: m, y: m, width: W - 2 * m, height: H * 0.18 }, align: 'center', hero: { x: m, y: H * 0.24, width: W - 2 * m, height: H * 0.76 - m }, side: 'center' }
+        ? { title: mirror({ x: m, y: H * 0.22, width: W * 0.36, height: H * 0.5 }), align: 'left', hero: mirror({ x: W * 0.42, y: m * 0.8, width: W * 0.58 - m, height: H - 1.6 * m }), side: right }
         : { title: { x: m, y: m * 1.3, width: W - 2 * m, height: H * 0.17 }, align: 'center', hero: { x: m * 0.7, y: H * 0.24, width: W - 1.4 * m, height: H * 0.76 - m }, side: 'center' }
     case 'type-grid':
       return landscape

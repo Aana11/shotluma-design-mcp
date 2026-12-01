@@ -24,7 +24,7 @@ import { displayPreviewSheet, previewScreenDisplay } from '../presentation/displ
 import { ART_DIRECTIONS, listArtDirections } from '../art/catalog.js'
 import { assertDistinct, autoCombos, completeCombo, LETTERS, screenshotsFor, seedOf, textFromPage, type ComboInput } from '../art/candidates.js'
 import { compose, type ComposeText } from '../art/composer.js'
-import { platformFonts } from '../art/fonts.js'
+import { fontsFor } from '../art/fonts.js'
 import { derivePalette, productColors } from '../art/palette.js'
 import { readVerifiedAsset } from '../renderer/renderer.js'
 import type { ArtCombo, CandidateMeta } from '../engine/schema.js'
@@ -406,7 +406,7 @@ export class DesignService {
     combos.forEach((combo, index) => {
       const palette = derivePalette(colors, combo.artDirection, combo.visualStyles, project.visualSystem)
       const result = compose({
-        width, height, text, combo, palette, fonts: platformFonts(), display,
+        width, height, text, combo, palette, fonts: fontsFor(Object.values(text).flat().join(' ')), display,
         items: shots.map((asset) => ({ assetId: asset.id, aspect: asset.width / Math.max(1, asset.height), protected: asset.protection.enabled, grants: Object.keys(asset.protection.grants) as never })),
         seed: seedOf(`${round}:${index}`),
       })
@@ -472,7 +472,7 @@ export class DesignService {
       const shots = perPage[index]!
       const result = compose({
         width: page?.width ?? width, height: page?.height ?? height,
-        text: { ...textFromPage(page), ...(spec.text ?? {}) }, combo, palette, fonts: platformFonts(), display,
+        text: { ...textFromPage(page), ...(spec.text ?? {}) }, combo, palette, fonts: fontsFor(input.pages.map((item) => Object.values(item.text ?? {}).flat().join(' ')).join(' ')), display,
         items: shots.map((asset) => ({ assetId: asset.id, aspect: asset.width / Math.max(1, asset.height), protected: asset.protection.enabled, grants: Object.keys(asset.protection.grants) as never })),
         seed: seedOf(`${project.id}:${combo.artDirection}`) + index,
         series: { index, count },
@@ -1318,7 +1318,7 @@ async function comparisonSheet(items: SheetItem[]): Promise<{ png: Buffer; width
   const composites: { input: Buffer; left: number; top: number }[] = []
   let x = pad
   for (const [index, cell] of cells.entries()) {
-    const label = `${String.fromCharCode(65 + (index % 26))} · ${cell.label}`.slice(0, 80)
+    const label = (/^[A-Z] · /.test(cell.label) ? cell.label : `${String.fromCharCode(65 + (index % 26))} · ${cell.label}`).slice(0, 80)
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${cell.width}" height="${labelHeight}"><text x="0" y="${labelHeight * 0.62}" font-family="sans-serif" font-size="30" font-weight="600" fill="#1f2328">${escapeXml(label)}</text></svg>`
     composites.push({ input: Buffer.from(svg), left: x, top: pad })
     composites.push({ input: cell.data, left: x, top: pad + labelHeight + Math.round((cellHeight - cell.height) / 2) })
