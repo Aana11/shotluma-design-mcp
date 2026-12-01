@@ -29,6 +29,7 @@ import { browserStatus, fontReport, nodeSupported, renderSelfTest, serverInfo } 
 import { DesignError } from './errors.js'
 import { log } from './log.js'
 import { createMcpServer } from './mcp/server.js'
+import { StudioServer } from './studio/server.js'
 import { DesignService } from './service/design-service.js'
 import { VERSION } from './version.js'
 
@@ -36,7 +37,7 @@ const out = (value: unknown) => process.stdout.write(`${typeof value === 'string
 
 const COMMANDS = new Set([
   'serve', 'setup', 'doctor', 'info', 'allow', 'disallow', 'allowed', 'install-browser',
-  'validate', 'render', 'export', 'help', '--help', '-h', 'version', '--version', '-v',
+  'validate', 'render', 'export', 'studio', 'help', '--help', '-h', 'version', '--version', '-v',
 ])
 
 const userConfig = (argv: string[]) => loadConfig(argv, process.env, { userDefaults: true })
@@ -44,7 +45,8 @@ const userConfig = (argv: string[]) => loadConfig(argv, process.env, { userDefau
 async function serve(argv: string[]) {
   const config = userConfig(argv)
   const service = new DesignService(config)
-  const server = createMcpServer(service)
+  const studio = new StudioServer(service)
+  const server = createMcpServer(service, studio)
   server.server.oninitialized = () => {
     const capabilities = server.server.getClientCapabilities()
     if (!capabilities?.roots) return
@@ -58,6 +60,7 @@ async function serve(argv: string[]) {
   }
   const transport = new StdioServerTransport()
   const shutdown = async () => {
+    await studio.stop()
     await service.close()
     process.exit(0)
   }
@@ -225,6 +228,23 @@ async function oneShot(command: string, argv: string[]) {
   }
 }
 
+/** Foreground Studio for one project (no MCP): Ctrl+C stops it. */
+async function studioCommand(argv: string[]) {
+  const target = argv.find((arg, index) => !arg.startsWith('--') && !(index > 0 && ['--allow', '--root', '--browser'].includes(argv[index - 1]!)))
+  if (!target) throw new DesignError('INVALID_INPUT', 'Usage: shotluma-design-mcp studio <project-dir> [--no-open]')
+  const projectDir = path.resolve(target)
+  const config = loadConfig(argv.includes('--allow') || argv.includes('--root') ? argv : [...argv, '--allow', projectDir], process.env, { userDefaults: true })
+  const service = new DesignService(config)
+  service.owner = 'studio'
+  const studio = new StudioServer(service)
+  const result = await studio.start({ project: projectDir, openBrowser: !argv.includes('--no-open') })
+  process.stderr.write(`ShotLuma Studio for ${projectDir}\n  ${result.url}\n  ${result.browser.launched ? 'Opened in your browser.' : 'Open this link in your browser.'} Runs only on this computer. Press Ctrl+C to stop.\n`)
+  out({ url: result.url, port: result.port, browser: result.browser })
+  const stop = async () => { await studio.stop(); await service.close(); process.exit(0) }
+  process.on('SIGINT', () => void stop())
+  process.on('SIGTERM', () => void stop())
+}
+
 const HELP = `shotluma-design-mcp ${VERSION}
 
 Usage:
@@ -242,6 +262,8 @@ Usage:
   shotluma-design-mcp validate <project>
   shotluma-design-mcp render <project> [--page <id>]
   shotluma-design-mcp export <project> [--out <dir>] [--zip] [--project-copy] [--overwrite]
+  shotluma-design-mcp studio <project> [--no-open]
+      Optional local web workbench (127.0.0.1 only) to compare, choose, adjust and comment.
   shotluma-design-mcp version           Print the version.
 
 Environment: SHOTLUMA_ALLOWED_DIRS, SHOTLUMA_BROWSER_PATH, SHOTLUMA_WORKSPACE, SHOTLUMA_CONFIG_DIR,
@@ -264,6 +286,7 @@ async function main() {
     case 'validate':
     case 'render':
     case 'export': return oneShot(command, rest)
+    case 'studio': return studioCommand(rest)
     case 'version':
     case '-v':
     case '--version': return out(VERSION)

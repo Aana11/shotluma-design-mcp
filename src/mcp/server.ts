@@ -13,6 +13,7 @@ import { log } from '../log.js'
 import type { DesignService } from '../service/design-service.js'
 import { serverInfo, renderSelfTest } from '../diagnostics.js'
 import { VERSION } from '../version.js'
+import { StudioServer } from '../studio/server.js'
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
 type ToolResult = { content: Content[]; isError?: boolean }
@@ -58,7 +59,7 @@ const pageSpec = z.object({
   background: z.record(z.string(), z.unknown()).optional().describe('Background object, e.g. {"type":"solid","color":"#ffffff"}.'),
 })
 
-export function createMcpServer(service: DesignService): McpServer {
+export function createMcpServer(service: DesignService, studio: StudioServer = new StudioServer(service)): McpServer {
   const server = new McpServer(
     { name: 'shotluma-design-mcp', version: VERSION },
     { instructions: SERVER_INSTRUCTIONS, capabilities: { logging: {} } },
@@ -236,6 +237,43 @@ export function createMcpServer(service: DesignService): McpServer {
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, (args) => run('resolve_studio_feedback', () => service.resolveStudioFeedback(args)))
+
+  server.registerTool('open_studio', {
+    title: 'Open ShotLuma Studio',
+    description: 'Start (or reuse) the optional local Studio web workbench for a project and open it in the user\'s browser. Only when the user wants to look, compare, choose, adjust or comment visually. Studio runs inside this server process on 127.0.0.1 with a random port and a one-time key in the link; nothing is uploaded and it stops with this process or close_studio. Returns the link: give it to the user (if the browser did not open, they can paste it). In Studio the user can compare candidates, choose or mix them, edit copy/background/colors, choose the screenshot display with real zoomed renders, grant or revoke screenshot permissions, add notes, undo/restore versions, validate and export. Their actions are saved in the project: read them with get_studio_feedback when the user says they are done.',
+    inputSchema: {
+      project: projectRef.optional().describe('Project to show (recommended).'),
+      openBrowser: z.boolean().optional().describe('Default true. false = only return the link.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, (args) => run('open_studio', async () => {
+    const result = await studio.start({ ...(args.project ? { project: args.project } : {}), ...(args.openBrowser !== undefined ? { openBrowser: args.openBrowser } : {}) })
+    return { ...result, tellTheUser: `ShotLuma Studio${result.browser.launched ? ' is opening in your browser' : ' is ready'}: ${result.url} — it runs only on this computer. When you are done, press "Continue with AI" there (or just tell me).` }
+  }))
+
+  server.registerTool('get_studio_state', {
+    title: 'Studio state',
+    description: 'Whether Studio is running (link, port, open projects) and, for a project, its design revision, history and number of unhandled user notes. Read-only.',
+    inputSchema: { project: projectRef.optional() },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, (args) => run('get_studio_state', async () => {
+    const info = studio.info()
+    const project = args.project ? await service.getStudioFeedback({ project: args.project }) : undefined
+    const history = args.project ? await service.manageHistory({ project: args.project, action: 'list', limit: 5 }) : undefined
+    return {
+      running: Boolean(info),
+      ...(info ? { url: info.url, port: info.port, startedAt: info.startedAt, projects: info.projects } : {}),
+      ...(project ? { designRevision: project.designRevision, collabRevision: project.collabRevision, openNotes: project.open, handedOff: project.handedOff, selectedCandidates: project.selectedCandidates } : {}),
+      ...(history ? { history } : {}),
+    }
+  }))
+
+  server.registerTool('close_studio', {
+    title: 'Close ShotLuma Studio',
+    description: 'Stop the Studio web server started by open_studio. Saved work and notes stay in the project.',
+    inputSchema: {},
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, () => run('close_studio', async () => ({ stopped: await studio.stop() })))
 
   server.registerTool('generate_layout', {
     title: 'Generate layout variants',
