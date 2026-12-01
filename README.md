@@ -56,7 +56,7 @@ What ShotLuma guarantees, and what it does not claim:
 
 <img src="docs/media/gallery/zoom-compare.jpg" alt="Detail of the original screenshot, a 1:1 export with zero differing pixels, and a scaled export that is resampled but not redrawn" width="100%">
 
-## New in 0.4 (in development)
+## New in 0.4
 
 - **Art directions, not templates.** Four combinable dimensions — visual style, composition, art direction (cinematic hero, floating layers, typography driven, product sculpture, feature focus, creative collage, future material, neo brutalism, continuous story, organic art) and presentation. Your assistant builds 2–4 genuinely different options for a page, you pick or mix them, and the series follows. [How it works](docs/ART-DIRECTION.md)
 - **ShotLuma Studio.** An optional local workbench in your browser: compare options side by side, choose or mix, edit copy and colors, pick how screenshots sit in the device with zoomed real renders, leave notes, undo or restore any version, validate and export. [Studio guide](docs/STUDIO.md)
@@ -104,7 +104,7 @@ Eight designs made with the engine from the same app screenshots, each in a diff
 | **DeepSeek Harness** | `dsh-mcp-client` stdio entry | ✅ Real client test: headless run called the tools |
 | **VS Code / GitHub Copilot** | `code --add-mcp` or `mcp.json` | ⚙️ VS Code accepted the server. Copilot tool calls not tested |
 | **Cursor**, **OpenCode** | `mcp.json` / `opencode.json` | 📄 Matches the official docs. The documented config was checked at the protocol level |
-| Any MCP client with local stdio servers | `npx -y shotluma-design-mcp@0.3.0 serve` | 🔌 Protocol level |
+| Any MCP client with local stdio servers | `npx -y shotluma-design-mcp@0.4.0 serve` | 🔌 Protocol level |
 | Web-only assistants (remote MCP only) | — | Not supported: ShotLuma is a local server |
 
 What each status means, versions tested and evidence: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
@@ -154,13 +154,13 @@ Plugin Marketplace → **Add → Add plugin marketplace** → `Aana11/shotluma-d
 <details>
 <summary><b>DeepSeek Harness, Cursor, OpenCode, VS Code / Copilot, other clients</b></summary>
 
-All of them run the same command, `npx -y shotluma-design-mcp@0.3.0 serve`. The config snippet for each one is in [docs/INSTALL-CLIENTS.md](docs/INSTALL-CLIENTS.md).
+All of them run the same command, `npx -y shotluma-design-mcp@0.4.0 serve`. The config snippet for each one is in [docs/INSTALL-CLIENTS.md](docs/INSTALL-CLIENTS.md).
 </details>
 
 Then ask: *"Set up ShotLuma Design and run a test render."* The first start downloads the engine once (about 30 MB, 10–40 seconds). To get that out of the way first, run:
 
 ```bash
-npx -y shotluma-design-mcp@0.3.0 setup
+npx -y shotluma-design-mcp@0.4.0 setup
 ```
 
 ## Try it
@@ -193,7 +193,7 @@ More prompts, and the exact prompt behind each gallery case: [examples/gallery](
 
 **Is there a default style?** No. Styles are suggestions. The assistant derives colors and type from your product and request, and saves the agreed direction in the project.
 
-**The tools don't show up / the first start timed out.** Run `npx -y shotluma-design-mcp@0.3.0 setup` once and start a new session. More fixes in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+**The tools don't show up / the first start timed out.** Run `npx -y shotluma-design-mcp@0.4.0 setup` once and start a new session. More fixes in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 </details>
 
 ## For developers

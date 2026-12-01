@@ -1,4 +1,4 @@
-# Art direction and screenshot display (0.4, unreleased)
+# Art direction and screenshot display (since 0.4)
 
 ShotLuma 0.4 describes a design with four independent dimensions. Any combination is valid; each is design knowledge **and** a procedural implementation that outputs ordinary, editable layers.
 

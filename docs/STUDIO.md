@@ -1,4 +1,4 @@
-# ShotLuma Studio (0.4, unreleased)
+# ShotLuma Studio (since 0.4)
 
 An optional local web workbench in the same npm package. It is for looking, comparing, choosing, adjusting and commenting; the assistant keeps doing the design work over MCP. Nothing extra to install.
 

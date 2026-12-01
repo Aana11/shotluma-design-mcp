@@ -57,7 +57,7 @@ ShotLuma 保证什么、不声称什么：
 
 <img src="docs/media/gallery/zoom-compare.jpg" alt="原始截图局部、差异为零的 1:1 导出、重新采样但未重绘的缩放导出" width="100%">
 
-## 0.4 新功能（开发中）
+## 0.4 新功能
 
 - **艺术方向，而不是模板。** 四个可自由组合的维度：视觉风格、构图、艺术方向（电影感主视觉、悬浮层次、文字主导、产品雕塑、功能聚焦、创意拼贴、未来材质、新粗野主义、连续叙事、有机艺术）和产品展示方式。助手会为同一页面生成 2–4 套构图与表达真正不同的方案，由你选择或混合，后续页面自动沿用。[说明](docs/ART-DIRECTION.md)
 - **ShotLuma Studio。** 可选的本地浏览器工作台（中文界面，可切换英文）：并排比较方案、选定或混合、修改文案与颜色、用真实渲染的局部放大图选择截图展示方式、给助手留言、撤销或恢复任意版本、验证并导出。[使用说明](docs/STUDIO.md)
@@ -105,7 +105,7 @@ ShotLuma 保证什么、不声称什么：
 | **DeepSeek Harness** | `dsh-mcp-client` stdio 条目 | ✅ 真实客户端测试：headless 运行中实际调用了工具 |
 | **VS Code / GitHub Copilot** | `code --add-mcp` 或 `mcp.json` | ⚙️ VS Code 已接受该服务器；Copilot 工具调用未测试 |
 | **Cursor**、**OpenCode** | `mcp.json` / `opencode.json` | 📄 符合官方文档；文档中的配置已做协议级测试 |
-| 任何支持本地 stdio 服务器的 MCP 客户端 | `npx -y shotluma-design-mcp@0.3.0 serve` | 🔌 协议级 |
+| 任何支持本地 stdio 服务器的 MCP 客户端 | `npx -y shotluma-design-mcp@0.4.0 serve` | 🔌 协议级 |
 | 只能连接远程 MCP 的网页版助手 | — | 不支持：ShotLuma 是本地服务器 |
 
 各状态的含义、测试版本和证据见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
@@ -155,13 +155,13 @@ codex plugin add shotluma-design@shotluma
 <details>
 <summary><b>DeepSeek Harness、Cursor、OpenCode、VS Code / Copilot 及其他客户端</b></summary>
 
-它们都运行同一条命令 `npx -y shotluma-design-mcp@0.3.0 serve`，各自的配置片段见 [docs/INSTALL-CLIENTS.md](docs/INSTALL-CLIENTS.md)。
+它们都运行同一条命令 `npx -y shotluma-design-mcp@0.4.0 serve`，各自的配置片段见 [docs/INSTALL-CLIENTS.md](docs/INSTALL-CLIENTS.md)。
 </details>
 
 然后说：*"设置 ShotLuma Design 并运行一次测试渲染。"* 首次启动会下载一次引擎（约 30 MB，10–40 秒）。想提前完成这一步，可以先运行：
 
 ```bash
-npx -y shotluma-design-mcp@0.3.0 setup
+npx -y shotluma-design-mcp@0.4.0 setup
 ```
 
 ## 试试这些说法
@@ -194,7 +194,7 @@ npx -y shotluma-design-mcp@0.3.0 setup
 
 **有默认风格吗？** 没有。风格只是建议，颜色和字体由助手根据你的产品和需求推导，确定后的方向保存在项目中。
 
-**工具没出现 / 首次启动超时？** 运行一次 `npx -y shotluma-design-mcp@0.3.0 setup`，然后新开会话。更多见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+**工具没出现 / 首次启动超时？** 运行一次 `npx -y shotluma-design-mcp@0.4.0 setup`，然后新开会话。更多见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 </details>
 
 ## 开发者
