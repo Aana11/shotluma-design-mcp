@@ -3,9 +3,8 @@ name: CI
 # Lightweight checks for every push to main and every pull request (including PRs
 # from forks: no secrets are used). One Ubuntu + Node 22 job, no browser, no build.
 #
-# The full cross-platform suite (rendering fidelity, MCP stdio, CLI doctor, package
-# install on Windows/macOS/Linux) lives in full-ci.yml and runs once per release
-# (release.yml), or on demand: `gh workflow run full-ci.yml`.
+# The required release suite (rendering fidelity, MCP stdio, CLI doctor, clean
+# install on Windows/Ubuntu) lives in full-ci.yml. macos-ci.yml runs on demand.
 on:
   pull_request:
   push:

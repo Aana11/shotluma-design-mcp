@@ -1,6 +1,6 @@
 name: Full CI
 
-# The complete cross-platform suite. Called once by release.yml for the exact tagged
+# The required release suite. Called once by release.yml for the exact tagged
 # commit, or run by hand before a release:  gh workflow run full-ci.yml [-f ref=<sha>]
 #
 #   build (Ubuntu, once): type check, versions, plugin manifests, build, npm pack,
@@ -9,7 +9,7 @@ name: Full CI
 #                            publishes unchanged
 #           dist             the dist/ folder extracted from that tarball, so the tests
 #                            below run the bits that ship, not a second build
-#   test  (Windows, macOS, Linux; Node 22, plus Node 20 on Linux): unit, rendering
+#   test  (Windows and Ubuntu on Node 22, plus Ubuntu on Node 20): unit, rendering
 #         fidelity (screenshot pixels), MCP stdio, CLI doctor, and a clean install of the
 #         release tarball driven over stdio MCP with a render/export self-test.
 #
@@ -144,7 +144,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         node: [22]
         include:
           - os: ubuntu-latest

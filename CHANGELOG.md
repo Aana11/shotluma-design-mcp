@@ -7,6 +7,8 @@ The release workflow publishes the section matching the tag as the GitHub Releas
 
 ## [Unreleased]
 
+- Run macOS compatibility checks on demand. The release matrix tests the same tarball on Ubuntu with Node 20 and 22, and Windows with Node 22.
+
 ## [0.5.0] - 2026-12-02
 
 - Add twelve editable multi-device layouts, with independent controls for the primary screenshot, relative size and spacing. Exploration compares relative spacing and hierarchy in the actual layout. Protected effects use explicit grants and have upright, uncropped alternatives.

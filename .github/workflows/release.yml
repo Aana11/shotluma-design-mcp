@@ -5,7 +5,8 @@ name: Release
 #   resolve       tag -> commit SHA; tag = package = manifests = server.json = CHANGELOG;
 #                 the commit is on main
 #   full-ci       full-ci.yml, once, on that SHA: build + pack once, then the
-#                 Windows/macOS/Linux matrix tests that very tarball
+#                 Windows/Ubuntu matrix tests that very tarball
+#                 (macOS is a separate, manually triggered check)
 #   publish-npm   npm publish of the tested tarball (provenance, OIDC trusted publishing)
 #   verify-npm    the registry serves the tested tarball and `npx <pkg>@X.Y.Z` installs
 #   github-release  GitHub Release with the same tarball, plugin zip and SHA256SUMS
@@ -24,7 +25,7 @@ on:
   # Finish an interrupted release for an existing tag. Every step is idempotent: npm is
   # skipped when the version exists (and the published tarball is what gets tested), the
   # GitHub Release is updated, channels only fast-forward, the registry skips listed
-  # versions. All jobs use the SHA the tag points at, never the branch this was run from.
+  # versions. Jobs build and test the tag's SHA. Select main for the current workflow definitions.
   workflow_dispatch:
     inputs:
       tag:

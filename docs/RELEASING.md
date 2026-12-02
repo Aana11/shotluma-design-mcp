@@ -33,7 +33,8 @@ Trunk-based: `main` is the only development branch.
 | Workflow | Runs on | What |
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | every push to `main`, every pull request (forks included) | one Ubuntu + Node 22 job: `typecheck`, `check:version`, `check:plugin`, `test:unit`. No browser, no build. A newer commit cancels the outdated run on the same branch / PR |
-| [`full-ci.yml`](../.github/workflows/full-ci.yml) | once per release (called by `release.yml`), or by hand: `gh workflow run full-ci.yml [-f ref=<sha>]` | builds and packs **once**, then Windows / macOS / Linux (Node 22) + Linux Node 20 run unit, rendering pixel fidelity, MCP stdio, CLI doctor and a clean install of that exact tarball driven over stdio MCP |
+| [`full-ci.yml`](../.github/workflows/full-ci.yml) | once per release (called by `release.yml`), or by hand: `gh workflow run full-ci.yml [-f ref=<sha>]` | builds and packs **once**, then Ubuntu + Node 22, Windows + Node 22 and Ubuntu + Node 20 run unit, rendering pixel fidelity, MCP stdio, CLI doctor and a clean install of that exact tarball |
+| [`macos-ci.yml`](../.github/workflows/macos-ci.yml) | manual only: `gh workflow run macos-ci.yml --ref main -f ref=<tag-or-sha>` | macOS + Node 22 runs the build, unit, rendering fidelity, MCP stdio, CLI doctor and clean install checks on the selected revision, independently of Release |
 | [`release.yml`](../.github/workflows/release.yml) | a pushed `v*` tag, or by hand for an existing tag | see below |
 | [`mcp-registry.yml`](../.github/workflows/mcp-registry.yml) | called by `release.yml`, or by hand: `gh workflow run mcp-registry.yml -f tag=vX.Y.Z` | official MCP Registry listing |
 
@@ -102,12 +103,12 @@ The tag is pushed with the maintainer's git credentials, and that push is what s
 
 ### What the Release workflow does
 
-All jobs work on the commit SHA that the tag points at, resolved once in the first job, including manual runs started from `main` for an older tag.
+Release takes its workflow definitions from the selected workflow ref and its product source from the exact commit behind the tag. A manual run from `main` uses the current workflow and still tests and publishes the tagged source.
 
 | Job | Needs | What |
 |---|---|---|
 | `resolve` | | tag format; tag = package = manifests = `server.json` = CHANGELOG; tag is on `main`; tag → SHA |
-| `full-ci` | resolve | `full-ci.yml` on that SHA, once: build + `npm pack` once, then the cross-platform matrix tests that tarball (rendering fidelity, MCP stdio, CLI doctor, clean install). Uploads the tarball, plugin zip and `SHA256SUMS` |
+| `full-ci` | resolve | Builds and packs once from the resolved SHA, then tests that tarball on the required Ubuntu and Windows environments. Uploads the tarball, plugin zip and `SHA256SUMS` |
 | `publish-npm` | full-ci | (environment `release`) checks that the tag still points at the tested SHA and the artifact checksums, then `npm publish` of **the tested tarball** with `--provenance`, dist-tag `latest` (or `beta` for `-beta.N`); skipped if the version is already on npm |
 | `verify-npm` | publish-npm | npm's `dist.integrity` equals the tested tarball, and `npx shotluma-design-mcp@X.Y.Z --version` works from the public registry (retried for a few minutes) |
 | `github-release` | verify-npm | GitHub Release with the CHANGELOG section as notes and the same tarball, plugin zip and `SHA256SUMS` (pre-release for betas; an older tag never takes "Latest") |
@@ -119,8 +120,9 @@ A failed test publishes nothing; a version that npm does not serve (or serves wi
 ### Retrying and recovering
 
 - **Re-run failed jobs** in the Actions UI re-runs only what failed (and what depends on it), with the artifacts of the same run.
-- **Finish an interrupted release** (new run): `gh workflow run release.yml -f tag=vX.Y.Z`. It tests the tag's SHA, not `main`. If the version is already on npm, the full matrix tests the published tarball; npm publish is skipped, the GitHub Release is updated, channels that already contain the tag are left alone.
-- **Rehearse without publishing**: `gh workflow run release.yml -f tag=vX.Y.Z -f dry_run=true` runs `resolve` and the full matrix only.
+- **Finish an interrupted release with the current workflow**: `gh workflow run release.yml --ref main -f tag=vX.Y.Z`. This starts a new run and resolves the existing tag to its SHA. If the version is already on npm, the matrix tests the published tarball and the publish step reuses it. The workflow updates the GitHub Release and leaves channels that already contain the tag alone.
+- **Release run blocked in the runner queue**: inspect the current and prior attempts and check npm before cancelling the blocked run. Once it is cancelled, use the command above to run the current workflow against the same tag.
+- **Rehearse without publishing**: `gh workflow run release.yml --ref main -f tag=vX.Y.Z -f dry_run=true` runs `resolve` and the required matrix only.
 - **MCP Registry only**: `gh workflow run mcp-registry.yml -f tag=vX.Y.Z` (skips if already listed; needs the version on npm).
 
 ## Rollback

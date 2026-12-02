@@ -28,7 +28,9 @@ ShotLuma Design is an MCP server (npm `shotluma-design-mcp`) plus a Codex / Clau
 ## CI
 
 - Every push to `main` and every PR: `.github/workflows/ci.yml`, one Ubuntu + Node 22 job (type check, version consistency, plugin manifests, unit tests). A newer push cancels the outdated run.
-- The full cross-platform suite (`full-ci.yml`: rendering pixel fidelity, MCP stdio, CLI doctor, clean install of the npm tarball on Windows/macOS/Linux) runs once per release. Run it by hand when a change is risky: `gh workflow run full-ci.yml`.
+- The required release suite (`full-ci.yml`) tests the exact release tarball on Ubuntu + Node 22, Windows + Node 22, and Ubuntu + Node 20. It covers rendering pixel fidelity, MCP stdio, CLI doctor, and clean install. Run it on demand with `gh workflow run full-ci.yml`.
+- macOS compatibility runs only on demand with `gh workflow run macos-ci.yml --ref main -f ref=<tag-or-sha>`. It is independent of release. Report a macOS pass only when the selected revision completed that workflow successfully.
+- To finish an existing tag with newer workflow definitions, run `gh workflow run release.yml --ref main -f tag=vX.Y.Z`. Release builds and tests the commit behind the tag.
 
 ## Code conventions
 

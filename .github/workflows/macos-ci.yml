@@ -1,0 +1,52 @@
+name: macOS compatibility
+
+# Optional compatibility run. The selected ref is tested here without delaying Release.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit SHA, branch or tag (empty = the selected branch head)
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (macos-latest, Node 22)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Record the tested commit
+        run: printf 'Testing commit `%s`\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run check:version
+      - run: npm run check:plugin
+      - run: npx playwright-core install chromium
+      - run: npm run build
+      - name: Pack once from the local build
+        id: pack
+        run: |
+          mkdir -p release
+          npm pack --ignore-scripts --pack-destination release
+          set -- release/*.tgz
+          test "$#" -eq 1 && test -f "$1" || exit 1
+          printf 'tarball=%s\n' "$1" >> "$GITHUB_OUTPUT"
+      - name: Unit, rendering fidelity and MCP stdio tests
+        run: npm test
+      - name: CLI doctor (render + PNG export self-test)
+        run: node dist/cli.js doctor
+      - name: Clean install, stdio MCP and render/export self-test
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: node scripts/check-package.mjs --tarball "$TARBALL"
