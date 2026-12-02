@@ -17,4 +17,4 @@ Date: 2026-12-02 (Pacific). [Channel audit](../docs/distribution.md) · [Launch 
 
 Owner-side work if pursuing these channels: use GitHub repository Settings → General → Social preview to upload the PNG if a custom image is still needed. MCPRush ownership verification, LobeHub GitHub connection, and personal community accounts are separate platform actions. No paid service is needed for the website or ShotLuma.
 
-To unblock the plugin branches, configure the repository Actions secret `CHANNEL_PUSH_TOKEN` using the permissions in [the existing release guide](../docs/RELEASING.md#one-time-setup), then run that workflow from `main` for the existing `v0.5.0` tag.
+To unblock the plugin branches, configure the repository Actions secret `CHANNEL_PUSH_TOKEN` using the permissions in [the existing release guide](../docs/RELEASING.md#one-time-setup-maintainer), then run that workflow from `main` for the existing `v0.5.0` tag.

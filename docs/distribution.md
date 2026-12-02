@@ -4,7 +4,7 @@ Checked 2026-12-02, Pacific time. Search keys: ShotLuma, `shotluma-design-mcp`, 
 
 Latest public release: [GitHub v0.5.0](https://github.com/Aana11/shotluma-design-mcp/releases/tag/v0.5.0), [npm 0.5.0](https://www.npmjs.com/package/shotluma-design-mcp/v/0.5.0), official Registry 0.5.0. npm/setup, Windows Chromium rendering and local stdio were exercised against the published package.
 
-The first-run commands on the website use npm 0.5.0 directly. On this audit date the Codex/Claude marketplace branches `stable` and `beta` still pointed to 0.4.0. The release matrix, npm verification and Registry succeeded, but GitHub returned HTTP 403 when the workflow tried to advance the branches. See the [release run](https://github.com/Aana11/shotluma-design-mcp/actions/runs/46931817057) and the [channel credential instructions](RELEASING.md#one-time-setup).
+The first-run commands on the website use npm 0.5.0 directly. On this audit date the Codex/Claude marketplace branches `stable` and `beta` still pointed to 0.4.0. The release matrix, npm verification and Registry succeeded, but GitHub returned HTTP 403 when the workflow tried to advance the branches. See the [release run](https://github.com/Aana11/shotluma-design-mcp/actions/runs/46931817057) and the [channel credential instructions](RELEASING.md#one-time-setup-maintainer).
 
 | Channel and type | Listing, checked version | Install / local support | Claim, updates and action |
 |---|---|---|---|
