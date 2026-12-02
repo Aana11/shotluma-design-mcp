@@ -9,7 +9,7 @@ Date: 2026-12-02 (Pacific). [Channel audit](../docs/distribution.md) · [Launch 
 | Listed | Glama | [Evaluated score and claimed badge](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp/score) |
 | Listed, metadata lag | MCPRush | [0.4.0 shown, unpinned command uses npm latest](https://mcprush.com/aana11/shotluma-design-mcp) |
 | Submitted, pending upstream | Awesome MCP Servers | [PR #21505](https://github.com/punkpeye/awesome-mcp-servers/pull/21505) |
-| Website | Bilingual project pages, gallery and install | [English](https://aana11.github.io/shotluma-design-mcp/) · [简体中文](https://aana11.github.io/shotluma-design-mcp/zh/) |
+| Website | Bilingual project pages, gallery and install | GitHub Pages publishes from `main:/docs`. [English](https://aana11.github.io/shotluma-design-mcp/) · [简体中文](https://aana11.github.io/shotluma-design-mcp/zh/) |
 | Prepared | GitHub custom Social preview | [1280 × 640 PNG](screenshots/social-preview.png). GitHub's repository image is set separately from the website's Open Graph image. |
 | Prepared | X, Reddit and Product Hunt materials | [Launch kit](launch-kit.md). Posts/launch managed by the maker. |
 | Author action before publishing | V2EX, Linux.do and Show HN | [Platform facts and rules](launch-kit.md). These platforms require the author's own writing. |

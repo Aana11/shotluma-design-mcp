@@ -1,0 +1,10 @@
+title: ShotLuma Design
+exclude:
+  - "*.md"
+  - plans
+  - showcase-sheet.png
+  - media/acceptance
+  - media/gallery
+  - media/workflow
+  - media/hero.jpg
+  - media/social-preview.png
