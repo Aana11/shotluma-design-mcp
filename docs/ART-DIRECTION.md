@@ -34,9 +34,9 @@ Path layers (SVG path data, commands and numbers only), conic gradients, film gr
 
 ### Candidates and series
 
-1. `generate_candidates` builds 2–4 candidate pages for one page from the same canvas, screenshots and copy. Two candidates may not share an art direction (`CANDIDATES_NOT_DISTINCT`), so a round never offers "the same design in another color".
-2. The user compares them (`render_preview {comparisonSheet:true}` or Studio), then chooses, rejects or mixes ("layout of A, mood of B") with `manage_candidates`. The choice is saved in `visualSystem.art`.
-3. `compose_series` builds the remaining pages with that combination; offset compositions alternate sides, `continuous-story` slices one panorama across the pages.
+1. Start a new open visual brief in `explore` and run `generate_candidates`. It defaults to three options on one canvas with the same protected assets and required copy. The response includes measured layout positions as percentages of the canvas and the dimensions where the options differ. A round keeps art directions distinct.
+2. Run `render_preview` to get real previews and a comparison sheet. Offer Studio and plain chat for choosing. A multi-screen interactive brief keeps every screenshot upright and separate. Use `manage_candidates mix` to combine A's composition with C's art direction or keep the composition and change the styles. Render mixed options before confirmation.
+3. Confirm the actual choice or explicit delegation, then promote that page and refine it. `compose_series` builds the remaining pages with that combination. Offset compositions alternate sides and `continuous-story` slices one panorama across the pages.
 
 ### Art direction is never permission
 

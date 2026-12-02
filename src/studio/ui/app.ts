@@ -9,6 +9,7 @@ import { HttpTransport, TransportError, type StudioTransport } from './transport
 
 type Any = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 type View = 'pages' | 'candidates' | 'directions' | 'history' | 'feedback'
+type CatalogDimension = 'artDirections' | 'styles' | 'compositions' | 'presentations'
 
 const state: {
   t: StudioTransport
@@ -26,8 +27,11 @@ const state: {
   live: boolean
   picked: Set<string>
   compare: Set<string>
+  round: string | null
+  dimension: CatalogDimension
+  catalogSelections: Partial<Record<CatalogDimension, string>>
   unsubscribe: (() => void) | null
-} = { t: new HttpTransport(), handle: null, project: null, pageId: null, view: 'pages', catalog: null, history: null, feedback: null, previewRevision: null, validation: null, actual: false, busy: 0, live: false, picked: new Set(), compare: new Set(), unsubscribe: null }
+} = { t: new HttpTransport(), handle: null, project: null, pageId: null, view: 'pages', catalog: null, history: null, feedback: null, previewRevision: null, validation: null, actual: false, busy: 0, live: false, picked: new Set(), compare: new Set(), round: null, dimension: 'artDirections', catalogSelections: {}, unsubscribe: null }
 
 const zh = () => lang() === 'zh'
 
@@ -71,6 +75,7 @@ const ERROR_ZH: Record<string, string> = {
   NOTHING_TO_UNDO: '没有可以撤销的修改。',
   NOTHING_TO_REDO: '没有可以重做的修改。',
   EXPORT_BLOCKED: '有问题阻止了导出，请先点“验证”查看。',
+  DESIGN_DECISION_REQUIRED: '请先确认方案，再将它保留为正式设计。',
   UNKNOWN_PROJECT: '项目连接已失效，请重新打开 Studio 链接。',
   UNAUTHENTICATED: '请使用 AI 助手提供的链接打开 Studio。',
 }
@@ -117,7 +122,10 @@ async function edit(operations: Any[], summary: string, done = t('Saved')) {
 
 async function refresh() {
   if (!state.handle) return
-  state.project = await state.t.call<Any>('project.get', { handle: state.handle })
+  const handle = state.handle
+  const next = await state.t.call<Any>('project.get', { handle })
+  if (handle !== state.handle || (state.project?.revision ?? -1) > next.revision) return
+  state.project = next
   if (!state.pageId || !page()) state.pageId = (state.project.pages.find((p: Any) => !isCandidate(p)) ?? state.project.pages[0])?.id ?? null
   if (state.view === 'history') state.history = await state.t.call('history.list', { handle: state.handle })
   if (state.view === 'feedback') state.feedback = await state.t.call('feedback.list', { handle: state.handle })
@@ -126,12 +134,27 @@ async function refresh() {
 
 async function openProject(handle: string) {
   state.handle = handle
+  state.project = null
+  state.pageId = null
+  state.round = null
+  state.compare.clear()
   state.unsubscribe?.()
   let timer: ReturnType<typeof setTimeout> | undefined
   state.unsubscribe = state.t.subscribe(handle, () => { clearTimeout(timer); timer = setTimeout(() => void refresh().catch(() => undefined), 250) })
   state.live = true
   state.catalog ??= await state.t.call('catalog.get')
   await refresh()
+  const active = state.project as Any | null
+  const decided = active?.designDecisionSummary?.pageId
+  const options = active?.pages.filter((p: Any) => isCandidate(p) && p.preview.candidate.status === 'proposed')
+  if (options?.length && (!active?.workflowManaged || active.requiresUserDecision)) {
+    state.view = 'candidates'
+    state.pageId = active?.activeCandidateIds?.[0] ?? options.at(-1).id
+    render()
+  } else if (decided && active?.pages.some((p: Any) => p.id === decided)) {
+    state.pageId = decided
+    render()
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -142,7 +165,8 @@ function render() {
   const focused = document.activeElement as HTMLElement | null
   const focusKey = focused?.dataset['key']
   const caret = focused && 'selectionStart' in focused ? (focused as HTMLInputElement).selectionStart : null
-  root.replaceChildren(topBar(), state.project ? h('div', { class: 'main' }, nav(), side(), stage(), inspector()) : welcome())
+  root.replaceChildren(topBar(), ...(state.project ? [workflowBar(),
+    h('div', { class: `main${state.view === 'candidates' ? ' comparing' : ''}` }, nav(), side(), stage(), state.view === 'candidates' ? null : inspector())] : [welcome()]))
   if (state.busy > 0) root.append(h('div', { class: 'busy', 'aria-hidden': 'true' }))
   if (focusKey) {
     const again = root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`)
@@ -153,6 +177,7 @@ function render() {
 
 function topBar() {
   const p = state.project
+  const locked = p?.requiresUserDecision || p?.workflowStage === 'direction_confirmed'
   return h('header', { class: 'top' },
     h('div', { class: 'brand' }, 'ShotLuma', h('small', {}, 'Studio')),
     p ? h('div', { class: 'project-name', title: p.projectPath }, p.name) : null,
@@ -162,10 +187,21 @@ function topBar() {
     h('button', { class: 'btn ghost', 'aria-label': t('Language'), title: t('Language'), onclick: () => { setLang(zh() ? 'en' : 'zh'); render() } }, zh() ? 'EN' : '中文'),
     p ? h('button', { class: 'btn', onclick: () => history('undo'), title: t('Undo the last change') }, t('Undo')) : null,
     p ? h('button', { class: 'btn', disabled: !p.history?.canRedo, onclick: () => history('redo') }, t('Redo')) : null,
-    p ? h('button', { class: 'btn', onclick: validate }, t('Validate')) : null,
-    p ? h('button', { class: 'btn', onclick: exportDesign }, t('Export')) : null,
+    p ? h('button', { class: 'btn', disabled: locked, onclick: validate }, t('Validate')) : null,
+    p ? h('button', { class: 'btn', disabled: locked, onclick: exportDesign }, t('Export')) : null,
     p ? h('button', { class: 'btn primary', onclick: continueModal, title: t('Hand your feedback to the assistant') }, t('Continue with AI')) : null,
   )
+}
+
+function workflowBar() {
+  const stage = state.project?.workflowStage
+  const current = state.view === 'candidates' ? 1
+    : stage === 'validated' || stage === 'exported' ? 4
+      : stage === 'direction_confirmed' ? 3
+        : stage === 'refining' ? 2 : stage === 'brief_ready' ? 0 : 1
+  const steps = ['Choose a direction', 'Compare options', 'Adjust the design', 'Confirm and continue with AI', 'Check & export']
+  return h('ol', { class: 'workflow', 'aria-label': t('Design workflow') }, steps.map((step, index) =>
+    h('li', { 'aria-current': index === current ? 'step' : null }, t(step))))
 }
 
 function welcome() {
@@ -182,6 +218,7 @@ function nav() {
 async function setView(view: View) {
   state.view = view
   state.previewRevision = null
+  if (view === 'candidates') state.round = null
   if (view === 'history') state.history = await state.t.call('history.list', { handle: state.handle })
   if (view === 'feedback') state.feedback = await state.t.call('feedback.list', { handle: state.handle })
   render()
@@ -211,16 +248,19 @@ function candidatesPanel() {
   const pages = state.project!.pages.filter(isCandidate)
   const rounds = new Map<string, Any[]>()
   for (const p of pages) rounds.set(p.preview.candidate.round, [...(rounds.get(p.preview.candidate.round) ?? []), p])
-  const sections = [...rounds.entries()].reverse().map(([round, list], index) => h('div', { class: 'section' },
-    h('h2', {}, index === 0 ? t('Latest options') : t('Earlier options'), h('span', { class: 'spacer' }), h('span', { class: 'note' }, `${list.length}`)),
-    h('div', { class: 'grid' }, list.map((p) => candidateCard(p))),
-    h('div', { class: 'row', style: 'margin-top:10px' },
-      h('button', { class: 'btn small', disabled: state.compare.size < 2, onclick: () => mixModal([...state.compare]) }, state.compare.size >= 2 ? t('Mix {n} options', { n: state.compare.size }) : t('Mix options')),
-      h('span', { class: 'note' }, t('Tick two options to combine, e.g. layout of A + mood of B.'))),
-    h('p', { class: 'hint' }, t('Round {id} · options are previews: they are not exported until you choose and keep one.', { id: round.slice(-6) }))))
+  const selected = selectedRound(pages)
+  const sections = [...rounds.entries()].reverse().map(([round, list], index) =>
+    h('button', { class: 'btn round', 'aria-pressed': selected === round, onclick: () => { state.round = round; state.compare.clear(); render() } },
+      index === 0 ? t('Latest options') : t('Earlier options'), h('span', { class: 'note' }, `· ${list.length}`)))
   return h('div', {}, pages.length === 0
     ? h('div', { class: 'section' }, h('h2', {}, t('Options')), h('p', { class: 'hint' }, t('No design options yet. Pick styles in “Styles” to generate options for the current page, or ask your assistant.')))
-    : sections)
+    : h('div', { class: 'section list' }, h('h2', {}, t('Options')), ...sections,
+      h('p', { class: 'hint' }, t('Tick two options to combine, e.g. layout of A + mood of B.'))))
+}
+
+function selectedRound(pages: Any[]) {
+  const active = pages.find((p) => p.id === state.project?.activeCandidateIds?.[0])
+  return state.round ?? active?.preview.candidate.round ?? pages.at(-1)?.preview.candidate.round
 }
 
 /** Candidate label "A · Cinematic Hero" → "A · 电影感主视觉" in Chinese. */
@@ -233,58 +273,83 @@ function candidateLabel(p: Any): string {
   return spec && letter ? `${letter} · ${spec.nameZh}` : label
 }
 
-function candidateCard(p: Any) {
-  const meta = p.preview.candidate
-  const checked = state.compare.has(p.id)
-  return h('div', { class: 'cand', 'aria-selected': p.id === state.pageId ? 'true' : 'false' },
-    h('img', { src: state.t.pageImage(state.handle!, p.id, 320, rev()), alt: candidateLabel(p), onclick: () => { state.pageId = p.id; render() } }),
-    h('div', { class: 'body' },
-      h('div', { class: 'label' }, candidateLabel(p)),
-      h('div', {}, h('span', { class: `pill ${meta.status}` }, statusName(meta.status))),
-      meta.rationale ? h('div', { class: 'note' }, meta.rationale) : null,
-      ...(meta.degraded ?? []).map((d: string) => h('div', { class: 'note warn', title: t('Toned down to keep your screenshot unaltered') }, degradedText(d))),
-      h('label', { class: 'note row' }, h('input', { type: 'checkbox', checked, onchange: () => { if (checked) state.compare.delete(p.id); else state.compare.add(p.id); render() } }), t('Compare / mix')),
-      h('div', { class: 'actions' },
-        h('button', { class: 'btn small primary', onclick: () => chooseCandidate(p) }, t('Choose')),
-        h('button', { class: 'btn small', onclick: () => run(async () => { await state.t.call('candidates.action', { handle: state.handle, action: 'reject', pageId: p.id, expectedRevision: rev() }); await refresh() }) }, t('Not this')))))
-}
-
-async function chooseCandidate(p: Any) {
+function chooseCandidate(p: Any) {
   const label = candidateLabel(p)
-  const note = window.prompt(t('Choose “{label}”. Anything to tell the assistant about it? (optional)', { label }), '')
-  if (note === null) return
-  await run(async () => {
-    await state.t.call('candidates.action', { handle: state.handle, action: 'select', pageId: p.id, note: note || t('Chose {label}', { label }), expectedRevision: rev() })
-    await refresh()
-  }, t('Saved your choice. The assistant will build the rest in this direction.'))
+  const revision = rev()
+  const note = h('textarea', { rows: 3, placeholder: t('Optional: anything else for the assistant?') }) as HTMLTextAreaElement
+  const close = modal(t('Confirm “{label}”', { label }), [note], 'narrow', [h('button', { class: 'btn primary', onclick: async () => {
+    close()
+    await run(async () => {
+      await state.t.call('candidates.action', { handle: state.handle, action: 'select', pageId: p.id, note: note.value.trim() || t('Chose {label}', { label }), expectedRevision: revision })
+      state.pageId = p.id
+      state.view = 'pages'
+      await refresh()
+    }, t('Choice saved. Return to chat when ready.'))
+  } }, t('Confirm option'))])
 }
 
 function directionsPanel() {
   const art = state.catalog?.art
   if (!art) return h('div', { class: 'empty' }, t('Loading…'))
-  const current = page()
-  const title = (name: string, nameZh: string) => (zh() ? [h('span', { class: 'name' }, nameZh), h('span', { class: 'zh' }, name)] : [h('span', { class: 'name' }, name), h('span', { class: 'zh' }, nameZh)])
-  const n = state.picked.size
-  return h('div', {},
-    h('div', { class: 'section' }, h('h2', {}, t('Art directions')),
-      h('p', { class: 'hint' }, t('Each direction changes space, light, material and typography — not just colors. Tick up to four and generate options for the current page. Your screenshots stay unaltered.')),
-      h('div', { class: 'row', style: 'margin:10px 0' },
-        h('button', { class: 'btn primary small', disabled: !current, onclick: generate }, n === 0 ? t('Generate 3 suggested options') : n === 1 ? t('Generate 1 option') : t('Generate {n} options', { n })),
-        n > 0 ? h('button', { class: 'btn small ghost', onclick: () => { state.picked.clear(); render() } }, t('Clear')) : null),
-      h('div', { class: 'list' }, art.artDirections.map((d: Any) => h('label', { class: 'dir' },
-        h('input', { type: 'checkbox', checked: state.picked.has(d.id), onchange: () => { if (state.picked.has(d.id)) state.picked.delete(d.id); else if (state.picked.size < 4) state.picked.add(d.id); render() } }),
-        h('div', {}, h('div', {}, ...title(d.name, d.nameZh)), h('p', {}, zh() ? d.ideaZh ?? d.idea : d.idea), h('p', {}, t('Good for: {list}', { list: (zh() ? d.goodForZh ?? d.goodFor : d.goodFor).slice(0, 3).join(zh() ? '、' : ', ') }))))))),
-    h('div', { class: 'section' }, h('h2', {}, t('Compositions')), h('div', { class: 'list' }, art.compositions.map((c: Any) => h('div', {}, h('strong', {}, `${zh() ? c.nameZh : c.name} `), h('span', { class: 'note' }, zh() ? c.name : c.nameZh), h('p', { class: 'hint' }, zh() ? c.structureZh ?? c.structure : c.structure))))),
-    h('div', { class: 'section' }, h('h2', {}, t('Presentations')), h('div', { class: 'list' }, art.presentations.map((c: Any) => h('div', {}, h('strong', {}, `${zh() ? c.nameZh : c.name} `), h('span', { class: 'note' }, zh() ? c.name : c.nameZh), h('p', { class: 'hint' }, zh() ? c.howZh ?? c.how : c.how))))))
+  const nav: [CatalogDimension, string][] = [
+    ['styles', 'Visual styles'], ['artDirections', 'Art directions'], ['compositions', 'Compositions'], ['presentations', 'Presentations'],
+  ]
+  const entries: Any[] = state.dimension === 'styles' ? state.catalog?.styles?.styles : art[state.dimension]
+  const count = state.picked.size
+  const chosen = Object.keys(state.catalogSelections).length > 0 || count > 0
+  return h('div', { class: 'section' }, h('h2', {}, t('Styles')),
+    h('div', { class: 'catalog-tabs', 'aria-label': t('Style dimensions') }, nav.map(([key, label]) =>
+      h('button', { class: 'btn small', 'aria-pressed': state.dimension === key, onclick: () => { state.dimension = key; render() } }, t(label)))),
+    h('div', { class: 'row catalog-actions' },
+      h('button', { class: 'btn primary small', disabled: !page(), onclick: () => generate() },
+        count > 1 ? t('Generate {n} options', { n: count }) : chosen ? t('Preview selection') : t('Generate 3 suggested options')),
+      chosen ? h('button', { class: 'btn small ghost', onclick: () => { state.picked.clear(); state.catalogSelections = {}; render() } }, t('Clear')) : null),
+    h('div', { class: 'list' }, entries.map((item) => {
+      const dimension = state.dimension
+      const selected = dimension === 'artDirections' ? state.picked.has(item.id) : state.catalogSelections[dimension] === item.id
+      const summary = zh() ? item.summaryZh ?? item.ideaZh ?? item.structureZh ?? item.howZh : item.summary ?? item.idea ?? item.structure ?? item.how
+      const name = zh() ? item.nameZh : item.name
+      const fits = zh() ? item.goodForZh ?? item.goodFor : item.goodFor
+      return h('article', { class: 'catalog-entry' },
+        h('button', { class: 'catalog-image', title: t('View sample'), 'aria-label': t('View sample: {name}', { name }), onclick: () => modal(name, [h('img', { class: 'catalog-large', src: item.thumbnailPath, alt: name })], 'narrow') },
+          h('img', { src: item.thumbnailPath, alt: '', loading: 'lazy' })),
+        h('div', {}, h('label', { class: 'catalog-name' },
+          h('input', { type: 'checkbox', checked: selected, onchange: () => {
+            if (dimension === 'artDirections') {
+              if (selected) state.picked.delete(item.id)
+              else if (state.picked.size < 4) state.picked.add(item.id)
+            } else if (selected) delete state.catalogSelections[dimension]
+            else state.catalogSelections[dimension] = item.id
+            render()
+          } }), name),
+          h('p', { class: 'hint' }, summary),
+          fits?.length ? h('p', { class: 'note' }, t('Good for: {list}', { list: fits.slice(0, 3).join(zh() ? '、' : ', ') })) : null))
+    })))
 }
 
-async function generate() {
+async function generate(useDefault = false) {
   const current = page()
   if (!current) return
-  const source = isCandidate(current) ? current.preview.candidate.sourcePageId ?? current.id : current.id
+  const base = current.preview?.candidate?.combo ?? state.project?.designDecisionSummary?.combo
+  const visualStyles = state.catalogSelections.styles ? [state.catalogSelections.styles] : base?.visualStyles
+  const selected = state.picked.size > 0 ? [...state.picked]
+    : Object.keys(state.catalogSelections).length > 0 ? [base?.artDirection ?? 'cinematic-hero'] : []
+  const combos = selected.map((artDirection) => ({
+    artDirection,
+    ...(state.catalogSelections.compositions ? { composition: state.catalogSelections.compositions } : state.picked.size === 0 && base?.composition ? { composition: base.composition } : {}),
+    ...(state.catalogSelections.presentations ? { presentation: state.catalogSelections.presentations } : state.picked.size === 0 && base?.presentation ? { presentation: base.presentation } : {}),
+    ...(visualStyles?.length ? { visualStyles } : {}),
+  }))
   await run(async () => {
-    await state.t.call('candidates.generate', { handle: state.handle, pageId: source, ...(state.picked.size > 0 ? { combos: [...state.picked].map((artDirection) => ({ artDirection })) } : {}), expectedRevision: rev() })
+    const generated = await state.t.call<Any>('candidates.generate', {
+      handle: state.handle, pageId: isCandidate(current) ? current.preview.candidate.sourcePageId ?? current.id : current.id,
+      ...(isCandidate(current) ? { basisPageId: current.id } : {}), ...(!useDefault && combos.length ? { combos } : {}), expectedRevision: rev(),
+    })
     state.picked.clear()
+    state.catalogSelections = {}
+    state.compare.clear()
+    state.round = generated.round
+    state.pageId = generated.candidates[0]?.pageId ?? state.pageId
     state.view = 'candidates'
     await refresh()
   }, t('Options ready — compare them in “Options”.'))
@@ -344,17 +409,54 @@ async function addNote() {
 // ---------------------------------------------------------------------------
 /** Options view: every option of one round side by side, at a size that allows comparing. */
 function board() {
-  const all = state.project!.pages.filter(isCandidate)
-  const current = page()
-  const round = current && isCandidate(current) ? current.preview.candidate.round : all.at(-1)?.preview.candidate.round
-  const list = all.filter((p: Any) => p.preview.candidate.round === round)
+  const all = state.project!.pages.filter(isCandidate) as Any[]
+  const round = selectedRound(all)
+  const list = all.filter((p) => p.preview.candidate.round === round)
+  const picked = list.filter((p) => state.compare.has(p.id)).map((p) => p.id)
+  const names = (items: Any[] | undefined, id: string) => {
+    const entry = items?.find((item) => item.id === id)
+    return (zh() ? entry?.nameZh : entry?.name) ?? id
+  }
   return h('section', { class: 'stage', 'aria-label': t('Compare options') },
-    h('div', { class: 'stage-bar' }, h('span', { class: 'title' }, t('Compare options')), h('span', { class: 'note' }, t('Same screenshots and copy — only the design differs. Click one to inspect it.')), h('div', { class: 'spacer' }),
-      current && isCandidate(current) ? h('button', { class: 'btn small', onclick: () => { state.view = 'pages'; render() } }, t('Back to pages')) : null),
-    h('div', { class: 'board' }, list.map((p: Any) => h('figure', { class: 'board-item', 'aria-selected': p.id === state.pageId ? 'true' : 'false' },
-      h('img', { src: state.t.pageImage(state.handle!, p.id, 720, rev()), alt: candidateLabel(p), onclick: () => { state.pageId = p.id; render() } }),
-      h('figcaption', {}, h('strong', {}, candidateLabel(p)), ' ', h('span', { class: `pill ${p.preview.candidate.status}` }, statusName(p.preview.candidate.status)),
-        h('div', { class: 'actions' }, h('button', { class: 'btn small primary', onclick: () => chooseCandidate(p) }, t('Choose')), h('button', { class: 'btn small', onclick: () => fullModal(state.t.pageImage(state.handle!, p.id, p.width, rev()), p) }, t('Full size'))))))))
+    h('div', { class: 'stage-bar board-toolbar' }, h('span', { class: 'title' }, t('Compare options')), h('div', { class: 'spacer' }),
+      h('button', { class: 'btn small', disabled: picked.length < 2, onclick: () => mixModal(picked) }, t('Mix options')),
+      h('button', { class: 'btn small', onclick: () => generate(true) }, t('Regenerate')),
+      h('button', { class: 'btn small', onclick: () => setView('directions') }, t('Browse styles'))),
+    h('div', { class: 'board' }, list.map((p) => {
+      const meta = p.preview.candidate
+      const art = state.catalog?.art
+      const direction = art?.artDirections?.find((item: Any) => item.id === meta.combo.artDirection)
+      const rationale = zh() && meta.rationale === direction?.idea ? direction?.ideaZh : meta.rationale
+      const styles = meta.combo.visualStyles.map((style: string) => names(state.catalog?.styles?.styles, style)).join(' + ')
+      const showDetails = () => { state.pageId = p.id; state.view = 'pages'; render() }
+      return h('figure', { class: 'board-item', 'aria-selected': p.id === state.pageId ? 'true' : 'false' },
+        h('button', { class: 'board-image', title: t('Inspect option'), onclick: showDetails },
+          h('img', { src: state.t.pageImage(state.handle!, p.id, p.width, rev()), alt: candidateLabel(p) })),
+        h('figcaption', {}, h('div', { class: 'row' }, h('strong', {}, candidateLabel(p)), h('span', { class: `pill ${meta.status}` }, statusName(meta.status))),
+          h('div', { class: 'actions' },
+            h('button', { class: 'btn small primary', disabled: meta.status === 'rejected', onclick: () => chooseCandidate(p) }, t('Confirm option')),
+            h('button', { class: 'btn small', onclick: showDetails }, t('Inspect option')),
+            meta.status === 'proposed' ? h('button', { class: 'btn small ghost', onclick: () => run(async () => {
+              await state.t.call('candidates.action', { handle: state.handle, action: 'reject', pageId: p.id, expectedRevision: rev() })
+              state.compare.delete(p.id)
+              await refresh()
+            }) }, t('Not this')) : null,
+            h('label', { class: 'row note' }, h('input', { type: 'checkbox', checked: state.compare.has(p.id), onchange: () => {
+              if (state.compare.has(p.id)) state.compare.delete(p.id)
+              else state.compare.add(p.id)
+              render()
+            } }), t('Mix'))),
+          rationale ? h('p', { class: 'candidate-reason' }, rationale) : null,
+          h('dl', { class: 'candidate-facts' }, [
+            [t('Visual styles'), styles || t('From the screenshots')],
+            [t('Art direction'), names(art?.artDirections, meta.combo.artDirection)],
+            [t('Composition'), names(art?.compositions, meta.combo.composition)],
+            [t('Presentation'), names(art?.presentations, meta.combo.presentation)],
+            [t('Screenshot display'), [...new Set((p.presentation ?? []).map((entry: Any) => modeName(entry.effective.screenMode ?? entry.effective.mode)))].join(' · ')],
+            [t('Original file'), (p.presentation ?? []).every((entry: Any) => entry.protected) ? t('Protection on') : t('Some assets are unprotected')],
+          ].flatMap(([key, value]) => value ? [h('dt', {}, key), h('dd', {}, value)] : [])),
+          ...(meta.degraded ?? []).map((note: string) => h('p', { class: 'note warn' }, degradedText(note)))))
+    })))
 }
 
 function stage() {
@@ -369,6 +471,11 @@ function stage() {
       h('span', { class: 'title' }, snapshot ? t('Version r{n} — {name}', { n: state.previewRevision!, name: p.name }) : p.name),
       h('span', { class: 'note' }, `${p.width} × ${p.height}`),
       isCandidate(p) ? h('span', { class: 'pill' }, candidateLabel(p)) : null,
+      isCandidate(p) && state.project?.designDecisionSummary?.pageId === p.id
+        ? h('button', { class: 'btn small', onclick: () => run(async () => {
+          await state.t.call('candidates.action', { handle: state.handle, action: 'promote', pageId: p.id, replaceSource: true, expectedRevision: rev() })
+          await refresh()
+        }) }, t('Keep as formal design')) : null,
       h('div', { class: 'spacer' }),
       snapshot ? h('button', { class: 'btn small primary', onclick: () => history('restore', state.previewRevision!) }, t('Restore this version')) : null,
       h('button', { class: 'btn small', 'aria-pressed': state.actual ? 'true' : 'false', onclick: () => { state.actual = !state.actual; render() } }, state.actual ? t('Fit') : '100%'),
@@ -543,7 +650,7 @@ function fullModal(src: string, p: Any) {
 async function continueModal() {
   const note = h('textarea', { rows: 3, placeholder: t('Optional: anything else for the assistant?') }) as HTMLTextAreaElement
   modal(t('Continue with AI'), [
-    h('p', {}, t('Your choices and notes are saved in the project. Send them to the assistant, then tell it to continue in your chat.')),
+    h('p', {}, t('Save your choices and notes, then return to your AI chat and send “Continue”.')),
     note,
   ], 'narrow', [h('button', { class: 'btn primary', onclick: async () => {
     const result = await run(() => state.t.call<Any>('feedback.handoff', { handle: state.handle, note: note.value }))
@@ -551,19 +658,20 @@ async function continueModal() {
     const phrase = zh() && state.project
       ? `继续 ShotLuma 设计「${state.project.name}」（${state.project.projectPath}）：用 get_studio_feedback 读取我在 Studio 中的反馈并执行。`
       : result.phrase
-    modal(t('Sent — now tell your assistant'), [
+    modal(t('Saved for AI · return to chat'), [
       h('p', {}, t('Paste this into your AI chat (any assistant that has ShotLuma connected):')),
       h('div', { class: 'copy' }, h('input', { type: 'text', readonly: true, value: phrase }), copyButton(phrase)),
-      h('p', { class: 'hint' }, t('Some assistants check Studio on their own; if yours does not, the sentence above is all it needs.')),
+      h('p', { class: 'hint' }, t('Studio saves feedback locally. Send “Continue” in chat so the assistant reads it.')),
     ], 'narrow')
     await refresh()
-  } }, t('Send my feedback'))])
+  } }, t('Save and copy instructions'))])
 }
 
 function mixModal(ids: string[]) {
   const pages = ids.map((id) => state.project!.pages.find((p: Any) => p.id === id)).filter(Boolean) as Any[]
   const first = pages[0]!
-  const pick: Record<string, string> = { composition: first.id, artDirection: pages[1]?.id ?? first.id, presentation: first.id, secondary: '' }
+  const revision = rev()
+  const pick: Record<string, string> = { composition: first.id, artDirection: pages[1]?.id ?? first.id, presentation: first.id, visualStyles: first.id, secondary: '' }
   const choice = (key: string, label: string, allowNone = false) => h('div', { class: 'field' }, h('label', {}, label),
     h('select', { onchange: (e: Event) => { pick[key] = (e.target as HTMLSelectElement).value } },
       allowNone ? h('option', { value: '' }, t('— none —')) : null,
@@ -571,11 +679,13 @@ function mixModal(ids: string[]) {
   const note = h('textarea', { rows: 2, placeholder: t('Optional note, e.g. “layout of A, but warmer like B”') }) as HTMLTextAreaElement
   modal(t('Mix options'), [
     h('p', { class: 'hint' }, t('Combine the dimensions you like. A new option is generated from the same screenshots and copy.')),
-    choice('composition', t('Layout (composition) from')), choice('artDirection', t('Mood: space, light, material from')), choice('presentation', t('How the product is shown from')), choice('secondary', t('Add the light/material of (optional)'), true), note,
+    choice('composition', t('Layout (composition) from')), choice('artDirection', t('Mood: space, light, material from')), choice('presentation', t('How the product is shown from')), choice('visualStyles', t('Visual style from')), choice('secondary', t('Add the light/material of (optional)'), true), note,
   ], 'narrow', [h('button', { class: 'btn primary', onclick: async () => {
     document.querySelector('.scrim')?.remove()
     await run(async () => {
-      await state.t.call('candidates.action', { handle: state.handle, action: 'mix', mix: { from: ids, composition: pick['composition'], artDirection: pick['artDirection'], presentation: pick['presentation'], ...(pick['secondary'] ? { secondaryArtDirection: pick['secondary'] } : {}) }, note: note.value || undefined, expectedRevision: rev() })
+      const mixed = await state.t.call<Any>('candidates.action', { handle: state.handle, action: 'mix', mix: { from: ids, composition: pick['composition'], artDirection: pick['artDirection'], presentation: pick['presentation'], visualStyles: pick['visualStyles'], ...(pick['secondary'] ? { secondaryArtDirection: pick['secondary'] } : {}) }, note: note.value || undefined, expectedRevision: revision })
+      state.pageId = mixed.candidates[0]?.pageId ?? state.pageId
+      state.round = mixed.round
       state.compare.clear()
       await refresh()
     }, t('Mixed option added'))

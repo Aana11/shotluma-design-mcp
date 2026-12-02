@@ -10,7 +10,7 @@
  * The same report feeds inspect_design, validate_design, export reports and the Studio panel.
  */
 import {
-  deviceGeometryFor, flattenLayers, imageContentRect, protectedContentPolygon, sourceAspect,
+  clipPolygon, deviceGeometryFor, flattenLayers, imageContentRect, intersectionArea, polygonArea, protectedContentPolygon, rectCorners, sourceAspect,
   type AssetLookup, type DeviceGeometry, type FlatLayer,
 } from '../engine/geometry.js'
 import { isProtected, layerAssetId } from '../engine/protection.js'
@@ -124,6 +124,8 @@ export type PresentationEntry = {
   requested?: ResolvedChoice
   effective: {
     mode: ScreenDisplay | 'image'
+    screenMode: ScreenDisplay
+    reason: string
     cornerRadiusPx: number
     requestedCornerRadiusPx?: number
     capped: boolean
@@ -140,6 +142,8 @@ export type PresentationEntry = {
     opacity: number
     scale: number
     resampling: '1:1' | 'downscaled' | 'upscaled'
+    previewScale?: number
+    previewResampling?: '1:1' | 'downscaled' | 'upscaled'
   }
   authorizations: { effect: string; authorization: string; grantedAt: string }[]
   integrity?: { fileExists: boolean; sha256Match: boolean }
@@ -163,12 +167,13 @@ function displayScale(flat: FlatLayer, lookup: AssetLookup, asset: Asset): numbe
 export function presentationReport(
   project: Project,
   page: Page,
-  evidence: { integrity?: AssetIntegrity[]; fidelity?: FidelityReport[]; issues?: Issue[] } = {},
+  evidence: { integrity?: AssetIntegrity[]; fidelity?: FidelityReport[]; issues?: Issue[]; previewScale?: number } = {},
 ): PresentationEntry[] {
   const lookup = assetLookup(project)
   const drawn = effectivePage(project, page)
   const storedById = new Map(flattenLayers(page, lookup).map((flat) => [flat.layer.id, flat.layer]))
   const flats = flattenLayers(drawn, lookup)
+  const canvas = rectCorners({ x: 0, y: 0, width: page.width, height: page.height })
   const out: PresentationEntry[] = []
   for (const flat of flats) {
     const assetId = layerAssetId(flat.layer)
@@ -182,7 +187,11 @@ export function presentationReport(
     for (const issue of layerIssues) if (issue.severity === 'error' || issue.severity === 'warning') warnings.push(`${issue.code}: ${issue.message}`)
     const fidelity = evidence.fidelity?.find((report) => report.layerId === flat.layer.id)
     const integrity = evidence.integrity?.find((item) => item.assetId === asset.id)
-    const occluded = layerIssues.some((issue) => issue.code === 'PROTECTED_OCCLUDED' || issue.code === 'PROTECTED_PIXELS_ALTERED')
+    const polygon = protectedContentPolygon(flat, lookup)
+    const area = polygon ? polygonArea(polygon) : 0
+    const canvasClipped = polygon && area > 0 && polygonArea(clipPolygon(polygon, canvas)) / area < 0.9999
+    const occluded = (fidelity?.occlusion.mismatchedPixels ?? 0) > 0 || layerIssues.some((issue) => issue.code === 'PROTECTED_OCCLUDED' || issue.code === 'PROTECTED_PIXELS_ALTERED')
+    const overlapping = polygon && flats.some((other) => other.visible && other.layer.type !== 'group' && other.order > flat.order && intersectionArea(other.corners, polygon) > 0.5)
     const base = {
       layerId: flat.layer.id,
       assetId: asset.id,
@@ -192,14 +201,16 @@ export function presentationReport(
       ...(integrity ? { integrity: { fileExists: integrity.exists, sha256Match: integrity.sha256Match } } : {}),
       ...(fidelity ? { pixelCheck: { coveredPixels: fidelity.occlusion.mismatchedPixels, pass: fidelity.occlusion.pass, sourceMode: fidelity.source.mode, sourcePass: fidelity.source.pass } } : {}),
     }
-    const alterations = {
+    const resampling = (value: number) => Math.abs(value - 1) < 0.005 ? '1:1' : value < 1 ? 'downscaled' : 'upscaled'
+    const alterations: PresentationEntry['alterations'] = {
       rotationDeg: round(((flat.rotation % 360) + 540) % 360 - 180),
       perspective: Boolean((flat.layer.type === 'device' || flat.layer.type === 'image') && flat.layer.perspective && (flat.layer.perspective.rotateX !== 0 || flat.layer.perspective.rotateY !== 0)),
-      crop: flat.layer.type === 'image' && (flat.layer.fit === 'cover' || Boolean(flat.layer.crop)),
-      covered: (evidence.issues ? (occluded ? 'yes' : 'no') : 'not-checked') as 'yes' | 'no' | 'not-checked',
+      crop: Boolean(canvasClipped) || flat.layer.type === 'image' && (flat.layer.fit === 'cover' || Boolean(flat.layer.crop)),
+      covered: occluded ? 'yes' : fidelity?.occlusion.pass || evidence.issues && !overlapping ? 'no' : 'not-checked',
       opacity: round(flat.opacity),
       scale: round(scale),
-      resampling: (Math.abs(scale - 1) < 0.005 ? '1:1' : scale < 1 ? 'downscaled' : 'upscaled') as '1:1' | 'downscaled' | 'upscaled',
+      resampling: resampling(scale),
+      ...(evidence.previewScale !== undefined ? { previewScale: round(scale * evidence.previewScale), previewResampling: resampling(scale * evidence.previewScale) } : {}),
     }
     if (flat.layer.type === 'device' && stored?.type === 'device') {
       const requested = resolveChoice(project, page, stored)
@@ -219,7 +230,7 @@ export function presentationReport(
         ...base,
         layerType: 'device',
         requested,
-        effective: { mode: g.screenDisplay, cornerRadiusPx: round(g.contentRadius), requestedCornerRadiusPx: round(g.requestedContentRadius), capped: g.capped, cornerPixelsHidden: cut.displayPx, percentHidden: cut.percentOfScreenshot },
+        effective: { mode: g.screenDisplay, screenMode: g.screenDisplay, reason: requested.reason ?? where, cornerRadiusPx: round(g.contentRadius), requestedCornerRadiusPx: round(g.requestedContentRadius), capped: g.capped, cornerPixelsHidden: cut.displayPx, percentHidden: cut.percentOfScreenshot },
         matchesRequest: !mismatch,
         ...(mismatch ? { mismatch } : {}),
         alterations,
@@ -234,7 +245,7 @@ export function presentationReport(
       out.push({
         ...base,
         layerType: 'image',
-        effective: { mode: 'image', cornerRadiusPx: round(radius), requestedCornerRadiusPx: round(flat.layer.cornerRadius), capped, cornerPixelsHidden: Math.round(hidden), percentHidden: round((hidden / Math.max(1, content.width * content.height)) * 100) },
+        effective: { mode: 'image', screenMode: radius > 0 ? 'rounded' : 'rectangle', reason: radius > 0 ? 'The image layer sets its corner treatment.' : 'The screenshot is presented as a rectangular card with complete corners.', cornerRadiusPx: round(radius), requestedCornerRadiusPx: round(flat.layer.cornerRadius), capped, cornerPixelsHidden: Math.round(hidden), percentHidden: round((hidden / Math.max(1, content.width * content.height)) * 100) },
         matchesRequest: !capped,
         ...(capped ? { mismatch: `Requested ${flat.layer.cornerRadius}px card corners, ${round(radius)}px drawn (no cornerRadius permission).` } : {}),
         alterations,

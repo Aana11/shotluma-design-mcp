@@ -23,7 +23,8 @@ import { log } from '../log.js'
 import type { DesignService } from '../service/design-service.js'
 import { DESIGN_FILE, META_DIR } from '../project/store.js'
 import { StudioController } from './controller.js'
-import { openBrowser } from './open-browser.js'
+import { openBrowser, type BrowserLaunch } from './open-browser.js'
+import { readCatalogThumbnail } from '../style/catalog-thumbnails.js'
 
 type UiAssets = Record<string, { type: string; body: string }>
 
@@ -70,8 +71,9 @@ export class StudioServer {
   private readonly sessions = new Map<string, string>() // cookie → csrf
   private ui: UiAssets | null = null
   private startedAt = ''
+  private starting: Promise<void> | null = null
 
-  constructor(readonly service: DesignService) {
+  constructor(readonly service: DesignService, private readonly launchBrowser = openBrowser) {
     this.controller = new StudioController(service)
   }
 
@@ -86,9 +88,21 @@ export class StudioServer {
     return `http://127.0.0.1:${this.port}/auth?token=${this.token}${handle ? `&project=${handle}` : ''}`
   }
 
-  async start(options: { project?: string; openBrowser?: boolean } = {}): Promise<StudioInfo & { handle?: string; browser: { launched: boolean; command?: string; reason?: string } }> {
-    const handle = options.project ? this.controller.register(options.project) : undefined
+  async start(options: { project?: string; openBrowser?: boolean } = {}): Promise<StudioInfo & { handle?: string; projectId?: string; browser: BrowserLaunch }> {
+    const loaded = options.project ? await this.service.load(options.project) : undefined
+    const handle = loaded ? this.controller.register(loaded.dir) : undefined
     if (!this.server) {
+      this.starting ??= this.listen().finally(() => { this.starting = null })
+      await this.starting
+    }
+    const url = this.openUrl(handle)
+    const browser: BrowserLaunch = options.openBrowser === false || process.env['SHOTLUMA_STUDIO_NO_BROWSER'] === '1'
+      ? { launched: false, status: 'not_requested', reason: 'Browser launch disabled for this call or by the environment.' }
+      : await this.launchBrowser(url)
+    return { ...this.info()!, url, ...(handle ? { handle } : {}), ...(loaded ? { projectId: loaded.project.id } : {}), browser }
+  }
+
+  private async listen() {
       this.ui = await loadUi()
       const server = http.createServer((req, res) => void this.handle(req, res))
       server.headersTimeout = 20_000
@@ -102,15 +116,10 @@ export class StudioServer {
       this.startedAt = new Date().toISOString()
       this.service.owner = 'mcp+studio'
       log('info', `Studio listening on 127.0.0.1:${this.port}`)
-    }
-    const url = this.openUrl(handle)
-    const browser = options.openBrowser === false || process.env['SHOTLUMA_STUDIO_NO_BROWSER'] === '1'
-      ? { launched: false, reason: 'not requested' }
-      : await openBrowser(url)
-    return { ...this.info()!, url, ...(handle ? { handle } : {}), browser }
   }
 
   async stop(): Promise<boolean> {
+    if (this.starting) await this.starting.catch(() => undefined)
     const server = this.server
     if (!server) return false
     this.server = null
@@ -179,10 +188,16 @@ export class StudioServer {
       if (method === 'GET') {
         const asset = this.ui?.[url.pathname]
         if (asset) return this.send(res, 200, asset.type, asset.body, url.pathname === '/' ? { 'Content-Security-Policy': CSP } : {})
+        const sample = /^\/img\/catalog\/([a-z]+)\/([a-z-]+)$/.exec(url.pathname)
+        if (sample) {
+          const jpg = await readCatalogThumbnail(sample[1]!, sample[2]!)
+          if (jpg) return this.send(res, 200, 'image/jpeg', jpg, { 'Cache-Control': 'private, max-age=3600' })
+        }
         if (url.pathname === '/session') return this.json(res, 200, { csrf, projects: this.controller.handlesInfo().map((item) => ({ handle: item.handle, name: path.basename(item.dir) })) })
         if (url.pathname === '/img/render') {
           const revision = url.searchParams.get('rev')
-          const image = await this.controller.renderPage(url.searchParams.get('h') ?? '', url.searchParams.get('page') ?? '', Number(url.searchParams.get('w') ?? 480), url.searchParams.get('snapshot') === '1' && revision ? Number(revision) : undefined)
+          const snapshot = url.searchParams.get('snapshot') === '1'
+          const image = await this.controller.renderPage(url.searchParams.get('h') ?? '', url.searchParams.get('page') ?? '', Number(url.searchParams.get('w') ?? 480), snapshot && revision !== null ? Number(revision) : undefined, !snapshot && revision !== null ? Number(revision) : undefined)
           return this.send(res, 200, image.type, image.data, { 'Cache-Control': 'private, max-age=600' })
         }
         if (url.pathname === '/img/display') {

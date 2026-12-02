@@ -47,6 +47,17 @@ export const LAYOUT_STYLES = {
 
 export type LayoutStyle = keyof typeof LAYOUT_STYLES
 
+export const LAYOUT_LABELS: Record<LayoutStyle, { name: string; nameZh: string; summaryZh: string; goodForZh: string }> = {
+  centered: { name: 'Centered', nameZh: '居中', summaryZh: '标题与设备沿画布中央排列。', goodForZh: '竖屏、极简主视觉' },
+  side: { name: 'Side by side', nameZh: '左右并列', summaryZh: '文案与设备分别放在左右两栏。', goodForZh: '横幅、功能介绍、桌面端界面' },
+  split: { name: 'Split zones', nameZh: '分区', summaryZh: '让设备靠一侧，文案占据相对区域。', goodForZh: '高竖画布、系列节奏变化' },
+  duo: { name: 'Two screens', nameZh: '双屏', summaryZh: '两台设备并排，高度错开并留出间隔。', goodForZh: '前后对比、两个相关页面' },
+  multi: { name: 'Screen lineup', nameZh: '多屏阵列', summaryZh: '多台设备成排，居中的设备更大。', goodForZh: '功能总览、产品组合' },
+  grid: { name: 'Grid', nameZh: '网格', summaryZh: '多张截图按规则网格排列。', goodForZh: '界面合集、横版概览' },
+  stagger: { name: 'Staggered', nameZh: '错落', summaryZh: '让设备沿对角线依次错落。', goodForZh: '流程展示、强调动势' },
+  tilted: { name: 'Tilted', nameZh: '倾斜', summaryZh: '让设备以不同角度摆放，受保护截图需先获得旋转授权。', goodForZh: '动感主视觉、社交宣传' },
+}
+
 export type LayoutItem = { assetId: string; aspect: number }
 
 export type LayoutRequest = {

@@ -36,6 +36,7 @@ function pageNeedsV2(page: Page): boolean {
 }
 
 export function requiredSchemaVersion(project: Project): 1 | 2 {
+  if (project.workflow) return 2
   const vs = project.visualSystem
   if (vs && (vs.screenDisplayPreference || isConic(vs.background?.fill) || vs.background?.pattern?.kind === 'grain' || vs.art)) return 2
   return project.pages.some(pageNeedsV2) ? 2 : 1

@@ -72,7 +72,7 @@ describe('release script: CHANGELOG', () => {
     const real = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8')
     const withEntry = real.replace('## [Unreleased]\n', '## [Unreleased]\n\n### Fixed\n- test entry\n')
     const { text } = promoteChangelog(withEntry, '9.9.9', '2026-12-02')
-    expect(text).toMatch(/## \[Unreleased\]\n\n## \[9\.9\.9\] - 2026-12-02\n\n### Fixed\n- test entry\n\n## \[/)
+    expect(text).toMatch(/## \[Unreleased\]\n\n## \[9\.9\.9\] - 2026-12-02\n\n### Fixed\n- test entry\n/)
     expect(text).toMatch(/^\[9\.9\.9\]: \S+\/compare\/v\d+\.\d+\.\d+\.\.\.v9\.9\.9$/m)
   })
 })

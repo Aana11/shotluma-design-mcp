@@ -18,10 +18,11 @@ Tools, project format, protection model, privacy, security, CLI and configuratio
 | `inspect_design` | **Read** the design as data (no file written): layer tree with browser-measured bounds, text lines/overflow, font usage, overlaps, screenshot display scale and screen display, asset status, issues. `layerIds` returns just those layers with their full stored spec. |
 | `render_preview` | **Look** at the design: same renderer as export. Writes PNGs to `previews/`, returns measurements/font report/issues. `comparisonSheet: true` also writes one side-by-side PNG of the rendered pages for comparing directions. Image content only on request (see privacy). |
 | `validate_design` | **Gate** before export: `exportReady` plus errors / warnings / suggestions / info, including pixel-level protected-content verification and visual-system consistency. |
-| `export_design` | Exact-size PNGs, ZIP, and/or a re-editable project copy, after the integrity gate. Skips direction-preview pages unless named in `pageIds`. Never overwrites unless asked. |
+| `export_design` | Exact-size PNG, ZIP and/or an editable project copy. Managed explore and guided require a recorded choice and promotion, and accept only formal pages. Existing unmanaged calls can still explicitly name preview pages. |
 | `get_server_info` | Running version, supported project schema version, Node/platform, allowed directories, default workspace, browser status; `selfTest: true` runs a minimal render + PNG export in a temp folder. Read-only. |
 | `list_art_directions` | *(0.4)* The four-dimension art-direction system: 10 art directions, 8 compositions, 6 presentations (visual styles via `list_visual_styles`), with principles, fit, primitives and which expressions need a permission. See [ART-DIRECTION.md](ART-DIRECTION.md). |
-| `generate_candidates` | *(0.4)* 2–4 candidate pages for one page from the same canvas, screenshots and copy, each a different art-direction combination (never two with the same art direction). Preview pages; nothing is granted; toned-down expressions are listed in `degraded`. |
+| `set_workflow_mode` | Reopen or change the workflow on a project at the user's request. Pass `mode`, `userRequest` and ideally `expectedRevision`. |
+| `generate_candidates` | Three editable previews by default, sharing canvas, screenshots and required copy in explore. Returns actual layout differences and lists protection adaptations in `degraded`. |
 | `manage_candidates` | *(0.4)* `list`, `select` (saves the combination to `visualSystem.art`), `reject`, `promote` (optionally in place of the source page), `mix` (combine dimensions of candidates), `remove`. |
 | `compose_series` | *(0.4)* Build or rebuild several pages with one combination (shared light, material, type, palette; `continuous-story` = one panorama across pages). |
 | `preview_screen_display` | *(0.4)* Zoomed real-render comparison of original / rectangle / preserve / rounded (now and if permitted) for one device, with the hidden area outlined and an analysis of the screenshot's corners. Writes one sheet to `previews/`. |
@@ -33,16 +34,13 @@ Also: resource `shotluma://guidelines` (design guide), resource `shotluma://visu
 
 ## Recommended workflow
 
-```
-understand the request → create_project / open_project → import_assets
-→ visual direction: reuse the saved visualSystem, or (if the user named none) recommend 2–3 from
-  list_visual_styles → optional preview pages + render_preview comparisonSheet → user confirms
-  → set_visual_system
-→ compose (generate_layout as a start, or free apply_operations)
-→ render_preview → inspect_design / validate_design → targeted fixes → export_design
-```
-
-With art directions (0.4): `generate_candidates` for the hero page → compare (`render_preview {comparisonSheet:true}` or `open_studio`) → `manage_candidates select` / `mix` → `compose_series` → validate → export. Screen display: safe default `preserve`; recommend another mode with a reason when it matters, save it with `set_screen_display`, and ask separately for any permission. In Studio-assisted work, call `get_studio_feedback` when the user says they are done and `resolve_studio_feedback` afterwards.
+- For a new conversation pass `workflowMode` to `create_project`. Use `explore` for an open visual brief, `fast` for a complete visual specification or explicit delegation, and `guided` for requested guidance or a consequential ambiguity. Calls that omit the field use legacy behavior. Reuse an existing confirmed `visualSystem`.
+- In explore, import originals, run `generate_candidates`, then call `render_preview` for the active round and comparison. Offer Studio on request or selection in chat. `maxSide` controls raster size (candidate default 960) while `canvasWidth` and `canvasHeight` report the editable canvas. Partial failures include individual files and `previewFailures` or `comparisonFailure`. Returning full images still requires explicit consent.
+- Use `manage_candidates select` with `by:"user"` and their words in `note`, or `by:"ai"` and the user's quoted `delegatedByUser`. Then call `promote`, which replaces the source page by default in interactive workflows. The candidate's layers and page ID persist. Mix accepts `composition`, `artDirection`, `presentation`, `secondaryArtDirection` and `visualStyles` (candidate ID or explicit style IDs).
+- Related results expose `workflowMode`, `workflowManaged`, `workflowStage`, `requiresUserDecision`, `candidateCount`, `activeCandidateIds`, `nextActions`, `studioRecommendation` and `designDecisionSummary`. Confirmation identifies the selected page, round, decision revision and source. Import, generation, preview and export expose `timingMs`.
+- Refine the promoted page, then use `validate_design` and `export_design`. Managed full-project validation records the checked revision. Export reports keep the decision, screenshot presentation, hash and pixel checks. Export results also return the editable project path. `DESIGN_DECISION_REQUIRED` and `CANDIDATE_PREVIEW_ONLY` explain a closed export gate.
+- Catalog tools return neutral sample JPEGs via MCP `resources/read` at `shotluma://catalog/{dimension}/{id}`. Studio shows the same sample renders. Use `set_screen_display` to capture display preferences and record any protected edit permission separately.
+- `open_studio` reports the listener and browser launcher separately, returns the authenticated local URL and project ID, and supplies a manual link or chat fallback. When the user says “Continue” in chat, read `get_studio_feedback` and resolve handled notes. [Studio guide](STUDIO.md)
 
 ## Example prompt
 
@@ -253,7 +251,8 @@ The engine is also a library (`import { DesignService } from 'shotluma-design-mc
 | `SHOTLUMA_MAX_CANVAS_SIDE` / `_CANVAS_PIXELS` | 8192 / 40 000 000 | canvas limits |
 | `SHOTLUMA_MAX_ASSET_BYTES` / `_ASSET_PIXELS` | 50 MB / 100 MP | asset limits |
 | `SHOTLUMA_MAX_LAYERS_PER_PAGE` / `_OPERATIONS` / `_ASSETS_PER_IMPORT` / `_PAGES_PER_EXPORT` | 500 / 500 / 100 / 50 | batch limits |
-| `SHOTLUMA_PREVIEW_MAX_SIDE` | 1024 | size of returned preview images |
+| `SHOTLUMA_PREVIEW_MAX_SIDE` | 1024 | size of images returned through MCP |
+| `SHOTLUMA_CANDIDATE_PREVIEW_MAX_SIDE` | 960 | default candidate raster long edge (64–2048 px) |
 | `SHOTLUMA_RENDER_TIMEOUT_MS` | 60000 | per render |
 
 ### Allowed directories

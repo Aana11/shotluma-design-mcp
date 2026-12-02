@@ -7,6 +7,12 @@ The release workflow publishes the section matching the tag as the GitHub Releas
 
 ## [Unreleased]
 
+- New conversational projects with an open visual brief default to three real previews. Fast and guided modes handle direct requests and guided choices. Interactive projects record a selection or explicit delegation before final export.
+- Keep screenshots, copy and canvas requirements consistent across options. Compare measured layouts and actual screenshot treatment. Mix visual style, composition, art direction and presentation independently.
+- Render candidates at a 960 px long edge by default. Reuse the browser context and verified assets across a round, cache renders by revision and settings, and preserve individual previews if the comparison fails.
+- Studio opens pending projects on the comparison, offers a bilingual rendered style library, and saves selections and chat handoffs. Browser launcher status, the local link and the chat fallback are reported separately.
+- Expose the workflow in standard MCP instructions, tools, resources and prompt. Existing v0.4 project files and calls without a workflow mode preserve their original interaction behavior.
+
 ## [0.4.0] - 2026-12-01
 
 "Art Direction & Local Studio": combinable art directions, transparent screenshot display decisions, version history and collaboration, and the optional local ShotLuma Studio (English and 简体中文). See [docs/ACCEPTANCE-0.4.md](docs/ACCEPTANCE-0.4.md) for what was verified and the known open items (Studio and browser launch on macOS/Linux/WSL tested by CI only, no real-user study yet).

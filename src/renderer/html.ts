@@ -25,6 +25,7 @@ export type HtmlOptions = {
   isolateLayerId?: string
   /** Hide these layers (used by reference renders). */
   hiddenLayerIds?: string[]
+  previewScale?: number
 }
 
 const px = (value: number) => `${Math.round(value * 1000) / 1000}px`
@@ -515,6 +516,7 @@ export function buildPageHtml(page: Page, assets: Asset[], options: HtmlOptions)
 ${fontFaces}
 html,body{margin:0;padding:0;background:transparent;width:${page.width}px;height:${page.height}px;overflow:hidden}
 #canvas{position:relative;width:${page.width}px;height:${page.height}px;overflow:hidden;isolation:isolate}
+${options.previewScale ? `#canvas{transform:scale(${options.previewScale});transform-origin:top left}` : ''}
 .bg{position:absolute;inset:0;width:100%;height:100%;display:block}
 .L{position:absolute;box-sizing:border-box;transform-origin:50% 50%}
 .L-text{display:flex}

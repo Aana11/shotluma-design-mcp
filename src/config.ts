@@ -12,6 +12,7 @@ export type Limits = {
   maxOperationsPerBatch: number
   maxAssetsPerImport: number
   previewMaxSide: number
+  candidatePreviewMaxSide?: number
   renderTimeoutMs: number
 }
 
@@ -41,6 +42,7 @@ export function loadLimits(env: NodeJS.ProcessEnv = process.env): Limits {
     maxOperationsPerBatch: num(env['SHOTLUMA_MAX_OPERATIONS'], 500),
     maxAssetsPerImport: num(env['SHOTLUMA_MAX_ASSETS_PER_IMPORT'], 100),
     previewMaxSide: num(env['SHOTLUMA_PREVIEW_MAX_SIDE'], 1024),
+    candidatePreviewMaxSide: num(env['SHOTLUMA_CANDIDATE_PREVIEW_MAX_SIDE'], 960),
     renderTimeoutMs: num(env['SHOTLUMA_RENDER_TIMEOUT_MS'], 60_000),
   }
 }

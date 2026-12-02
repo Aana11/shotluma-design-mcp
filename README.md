@@ -17,7 +17,7 @@ Turn app screenshots into App Store images, product intros, device mockups, soci
 
 <img src="docs/media/hero.jpg" alt="Three designs made by ShotLuma from real app screenshots: an App Store page, a dark premium page and a playful story" width="100%">
 
-<sub>Every image on this page was rendered by the ShotLuma engine from unmodified screenshots of the 番迹 app. No image model was used. <a href="ASSET_LICENSES.md#fanji-readme-images">Image terms</a></sub>
+<sub>The hero and product gallery are rendered from unmodified screenshots of the 番迹 app. The workflow and style examples use fictional apps. No image model was used. <a href="ASSET_LICENSES.md#fanji-readme-images">Image terms</a></sub>
 
 </div>
 
@@ -28,11 +28,25 @@ You have screenshots. You need store images, a launch banner or a post, in exact
 Tell your AI assistant what you need. ShotLuma gives it a real design engine:
 
 - **It designs around your screenshots.** Layout, typography, colors, device frames, backgrounds and decoration, in any size: 1290×2796 App Store, 1080×1350 posts, 1920×1080 banners or anything else.
-- **It suggests a direction first.** If you don't name a style, the assistant proposes two or three (minimal, premium, tech, playful, editorial, soft, bold or a mix), can render quick previews from your real screenshots, and remembers your choice for the whole series.
+- **It suggests a direction first.** For a new design with an open visual brief, the assistant renders three options and waits for your choice or explicit delegation before export.
 - **It checks its own work.** Real measurements in a headless browser catch clipped text, overlaps, missing fonts and low contrast, and the assistant fixes them before export.
 - **You get files you can keep editing.** Exact-size PNGs, a ZIP, and a project folder (`design.json` + assets) you can reopen and change later.
 
 It works with **Claude Code, Codex, ZCode, DeepSeek Harness, Cursor, OpenCode, VS Code / GitHub Copilot** and any other client that runs local MCP servers. It needs no account, no API key and no cloud service.
+
+## Compare design options before export
+
+The interactive workflow is on `main` for the upcoming 0.5.0 release.
+
+> Make a portrait promo with all three screenshots in one image.
+
+With an open visual brief, the assistant imports the originals and renders three different options on the same canvas. Compare the sizing, layout, text and mood, then say **“Use B,” “Mix A’s composition with C’s art direction,”** or **“Can I see more styles?”** If you want the assistant to decide, say so.
+
+Say **“Open ShotLuma Studio”** to compare and adjust the options in your browser. Studio runs locally. You can keep working in chat, and a manual link is available if the browser launcher fails. In Studio, confirm a direction, use **Continue with AI**, then send **“Continue”** in chat. The assistant keeps the chosen editable layers, refines them and exports the exact-size PNG after validation.
+
+![Three real candidate previews of a fictional notes app](docs/media/workflow/comparison.jpg)
+
+Examples of visual styles: [Minimal](src/style/thumbnails/style-minimal.jpg), [Premium](src/style/thumbnails/style-premium.jpg), [Editorial](src/style/thumbnails/style-editorial.jpg), [Soft](src/style/thumbnails/style-soft.jpg), [Tech](src/style/thumbnails/style-tech.jpg), [Playful](src/style/thumbnails/style-playful.jpg), [Bold](src/style/thumbnails/style-bold.jpg). [Studio guide](docs/STUDIO.md) · [Workflow demo and test results](docs/ACCEPTANCE-0.5.md)
 
 ## Your screenshots stay real
 

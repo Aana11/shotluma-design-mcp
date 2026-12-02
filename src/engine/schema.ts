@@ -374,6 +374,26 @@ export const ArtCombo = z.object({
 })
 export type ArtCombo = z.infer<typeof ArtCombo>
 
+export const WORKFLOW_MODES = ['explore', 'fast', 'guided'] as const
+export type WorkflowMode = (typeof WORKFLOW_MODES)[number]
+const DesignWorkflow = z.object({
+  mode: z.enum(WORKFLOW_MODES),
+  round: Id.optional(),
+  previewRevision: z.number().int().nonnegative().optional(),
+  decision: z.object({
+    pageId: Id,
+    round: Id,
+    revision: z.number().int().nonnegative(),
+    label: z.string(),
+    combo: ArtCombo,
+    source: z.enum(['user', 'studio', 'delegated']),
+    note: z.string().min(1).max(600),
+    promoted: z.boolean().optional(),
+  }).optional(),
+  validatedRevision: z.number().int().nonnegative().optional(),
+  exportedRevision: z.number().int().nonnegative().optional(),
+})
+
 export const CandidateMeta = z.object({
   round: Id.describe('Candidate round: candidates generated together for one decision.'),
   combo: ArtCombo,
@@ -382,6 +402,13 @@ export const CandidateMeta = z.object({
   createdBy: z.enum(['ai', 'user', 'studio']).default('ai'),
   createdAt: z.string().optional(),
   sourcePageId: Id.optional().describe('Page whose canvas, copy and screenshots the candidate was built from.'),
+  assetIds: z.array(Id).optional(),
+  copy: z.object({
+    headline: z.string().max(200).optional(),
+    subheadline: z.string().max(300).optional(),
+    eyebrow: z.string().max(40).optional(),
+    features: z.array(z.string().max(60)).max(3).optional(),
+  }).optional().describe('Common copy used to regenerate or mix this option.'),
   degraded: z.array(z.string().max(300)).max(10).optional().describe('What the composer toned down because a protection grant was missing.'),
 })
 export type CandidateMeta = z.infer<typeof CandidateMeta>
@@ -540,6 +567,7 @@ export const Project = z.object({
   revision: z.number().int().min(0).default(0),
   brand: Brand.nullable().default(null),
   visualSystem: VisualSystem.nullable().default(null).describe('The chosen design language; later pages, edits and series reuse it.'),
+  workflow: DesignWorkflow.optional(),
   assets: z.array(Asset).default([]),
   pages: z.array(Page).default([]),
   audit: z.array(AuditEntry).default([]),

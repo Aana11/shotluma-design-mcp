@@ -2,9 +2,9 @@
  * Standard MCP server (stdio) exposing the design engine as generic tools,
  * plus the design guide as a resource and a prompt. No client-specific logic.
  */
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { ART_DIRECTION_IDS, ASSET_PURPOSES, COMPOSITION_IDS, DEVICE_FRAMES, PRESENTATION_IDS, SCREEN_DISPLAYS, VISUAL_STYLE_IDS } from '../engine/schema.js'
+import { ART_DIRECTION_IDS, ASSET_PURPOSES, COMPOSITION_IDS, DEVICE_FRAMES, PRESENTATION_IDS, SCREEN_DISPLAYS, VISUAL_STYLE_IDS, WORKFLOW_MODES } from '../engine/schema.js'
 import { DesignError } from '../errors.js'
 import { DESIGN_GUIDELINES, OPERATIONS_REFERENCE, SERVER_INSTRUCTIONS } from '../guidelines/guidelines.js'
 import { listVisualStyles } from '../style/visual-styles.js'
@@ -14,6 +14,7 @@ import type { DesignService } from '../service/design-service.js'
 import { serverInfo, renderSelfTest } from '../diagnostics.js'
 import { VERSION } from '../version.js'
 import { StudioServer } from '../studio/server.js'
+import { readCatalogThumbnail } from '../style/catalog-thumbnails.js'
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
 type ToolResult = { content: Content[]; isError?: boolean }
@@ -67,7 +68,7 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
 
   server.registerTool('create_project', {
     title: 'Create design project',
-    description: 'Start a NEW design: creates a project folder (design.json + assets/ + previews/ + exports/) with one canvas (width/height) or several pages. Fails if the folder already holds a project (use open_project). Optional brand (object or brand.json path) and visual system apply to this project only. Next: import_assets.',
+    description: 'Start a new editable design. In a user conversation pass workflowMode: explore by default for a new brief without a visual direction (size, orientation and screenshot count are functional constraints), fast for clear visual direction or explicit delegation, guided for requested guidance or a key ambiguity. Existing automation may omit workflowMode and retains the legacy behavior. Next: import_assets.',
     inputSchema: {
       name: z.string().min(1).max(120),
       directory: z.string().min(1).describe('Project folder to create (inside an allowed directory). Must not already contain design.json.'),
@@ -76,9 +77,22 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
       pages: z.array(pageSpec).optional().describe('Initial pages (overrides width/height).'),
       brand: z.union([z.record(z.string(), z.unknown()), z.string()]).optional().describe('Brand object {name, colors, fonts, style, notes} or a path to a brand.json file.'),
       visualSystem: z.record(z.string(), z.unknown()).optional().describe('Optional visual system to save right away (same shape as apply_operations → set_visual_system). Usually chosen with the user after import.'),
+      workflowMode: z.enum(WORKFLOW_MODES).optional().describe('Explicitly select the conversational workflow. Use explore for a new design without a visual direction.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, (args) => run('create_project', () => service.createProject(args)))
+
+  server.registerTool('set_workflow_mode', {
+    title: 'Change the project design workflow',
+    description: 'Start a fresh workflow on an existing project only when the user requests it. Reuse a confirmed visual system on routine edits. Use explore to reopen the design direction or fast when the user explicitly asks to design directly. Record their words.',
+    inputSchema: {
+      project: projectRef,
+      mode: z.enum(WORKFLOW_MODES),
+      userRequest: z.string().min(1).max(600),
+      expectedRevision: z.number().int().optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, (args) => run('set_workflow_mode', () => service.setWorkflowMode(args)))
 
   server.registerTool('list_projects', {
     title: 'List design projects',
@@ -149,7 +163,7 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
 
   server.registerTool('generate_candidates', {
     title: 'Generate art-direction candidates',
-    description: 'Build 2–4 candidate pages for one page, each a different art-direction combination, from the SAME canvas, screenshots and copy, so the user compares expression and composition (never only color or font: two candidates may not share an art direction). Colors come from the screenshots or the saved visual system; output is ordinary editable layers. Candidates are preview pages (export skips them). Never grants anything: expressions needing tilt/perspective/crop/overlap/real corners are toned down and listed in "degraded" unless the user granted them. Then: render_preview {comparisonSheet:true} or open_studio, and manage_candidates.',
+    description: 'In explore, generate three editable options by default on the same canvas with the same screenshots and copy. The result includes layout differences and protection adaptations. Render the options with render_preview (a comparison sheet is automatic for the active round); present the actual previews and offer Studio or chat. Wait for the user to choose, mix, adjust or delegate before promotion and export.',
     inputSchema: {
       project: projectRef,
       pageId: z.string().optional().describe('Source page: its canvas, screenshots and copy are reused.'),
@@ -181,7 +195,7 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
 
   server.registerTool('manage_candidates', {
     title: 'Manage art-direction candidates',
-    description: 'Candidates are pages made by generate_candidates. list: rounds with status, combination, rationale and degraded notes. select: record the chosen one (others stay for reference), save its combination to visualSystem.art (confirmed when by "user") — use it after the user chose, quoting them in note. reject. promote: turn a candidate into a normal exportable page (replaceSource true takes the source page\'s place). mix: build a new candidate combining dimensions of existing ones, e.g. {from:[A,B], composition:A, artDirection:B} or secondaryArtDirection:B for B\'s light/material. remove: delete candidate pages (by round/status/pageId). Selections persist in the project, so later calls and other clients see them.',
+    description: 'List candidate rounds, reject, mix editable options, or record the user’s actual choice (select with by:user and note quoting the user). When the user explicitly delegates, select with by:ai and delegatedByUser quoting the delegation. An assistant recommendation alone leaves the gate closed. Promote the confirmed candidate in place, then refine and validate. Mix accepts independent composition, art direction, visual styles and presentation selectors.',
     inputSchema: {
       project: projectRef,
       action: z.enum(['list', 'select', 'reject', 'promote', 'remove', 'mix']),
@@ -190,6 +204,7 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
       status: z.enum(['proposed', 'rejected', 'selected']).optional().describe('remove: only candidates with this status.'),
       note: z.string().max(600).optional().describe('The user\'s words or your reason.'),
       by: z.enum(['user', 'ai']).optional().describe('"user" when this records the user\'s own choice (default ai).'),
+      delegatedByUser: z.string().min(1).max(600).optional().describe('With by:ai, quotes the user’s explicit request for the assistant to select.'),
       replaceSource: z.boolean().optional(),
       mix: z.object({
         from: z.array(z.string()).min(1).max(4).describe('Candidate page ids to combine.'),
@@ -197,6 +212,7 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
         artDirection: z.string().optional(),
         presentation: z.string().optional(),
         secondaryArtDirection: z.string().optional(),
+        visualStyles: z.union([z.string(), z.array(z.enum(VISUAL_STYLE_IDS)).max(3)]).optional().describe('Take styles from this candidate id, or set explicit style ids while keeping the composition.'),
       }).optional(),
       expectedRevision: z.number().int().optional(),
     },
@@ -240,7 +256,7 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
 
   server.registerTool('open_studio', {
     title: 'Open ShotLuma Studio',
-    description: 'Start (or reuse) the optional local Studio web workbench for a project and open it in the user\'s browser. Only when the user wants to look, compare, choose, adjust or comment visually. Studio runs inside this server process on 127.0.0.1 with a random port and a one-time key in the link; nothing is uploaded and it stops with this process or close_studio. Returns the link: give it to the user (if the browser did not open, they can paste it). In Studio the user can compare candidates, choose or mix them, edit copy/background/colors, choose the screenshot display with real zoomed renders, grant or revoke screenshot permissions, add notes, undo/restore versions, validate and export. Their actions are saved in the project: read them with get_studio_feedback when the user says they are done.',
+    description: 'Offer Studio proactively at first use, after previews, when browsing styles, and for visual edits. Call to open only if the user requests or authorizes it. The authenticated local link supports comparing and mixing options and editing visually. If launching fails, share the link for manual opening or continue in chat. Ask the user to return to chat and say Continue, then read get_studio_feedback.',
     inputSchema: {
       project: projectRef.optional().describe('Project to show (recommended).'),
       openBrowser: z.boolean().optional().describe('Default true. false = only return the link.'),
@@ -248,7 +264,13 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, (args) => run('open_studio', async () => {
     const result = await studio.start({ ...(args.project ? { project: args.project } : {}), ...(args.openBrowser !== undefined ? { openBrowser: args.openBrowser } : {}) })
-    return { ...result, tellTheUser: `ShotLuma Studio${result.browser.launched ? ' is opening in your browser' : ' is ready'}: ${result.url} — it runs only on this computer. When you are done, press "Continue with AI" there (or just tell me).` }
+    return {
+      ...result,
+      serviceStatus: 'listening',
+      browserPageStatus: 'unverified',
+      tellTheUser: `ShotLuma Studio is listening locally at ${result.url}. ${result.browser.launched ? 'The browser launcher was invoked. If the page did not appear, paste the link into your browser.' : 'Open the link manually, or choose and adjust in chat.'} Compare or edit the design, then use “Continue with AI” and return to chat to say “Continue”.`,
+      fallback: { manualUrl: result.url, chat: 'Choose, mix or describe changes in chat.' },
+    }
   }))
 
   server.registerTool('get_studio_state', {
@@ -332,6 +354,7 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
       returnImage: z.enum(['none', 'layout', 'full']).optional().describe('Image content returned to the client (default none).'),
       userConsent: z.string().optional().describe('Required for returnImage "full": the user\'s explicit permission in their words.'),
       comparisonSheet: z.boolean().optional().describe('With 2+ pages: also write one side-by-side comparison PNG (labelled A, B, C… from each page\'s preview label) to previews/, for choosing between visual directions. With returnImage it returns that single sheet instead of one image per page.'),
+      maxSide: z.number().int().min(64).max(2048).optional().describe('Preview raster long edge. Candidate default 960 px. Does not change the editable canvas or export size.'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async (args) => {
@@ -362,18 +385,18 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
 
   server.registerTool('validate_design', {
     title: 'Validate design',
-    description: 'GATE before export: answers "may this be exported?" with exportReady and graded issues (error blocks export / warning / suggestion / info). Checks asset existence and SHA-256, protected content (stretch, crop, rotation, occlusion, opacity, with a pixel comparison against an isolated reference render), text clipping/overflow/overlap, fonts, empty zones, contrast and visual-system consistency. Also returns screenPresentation per screenshot (requested vs drawn screen display, who chose it and why, corner radius and hidden area, rotation/perspective/crop/cover/resampling, permissions, hash check) and screenDisplayNotice when something is drawn differently from what was requested — tell the user. Slower than inspect_design; writes nothing.',
+    description: 'Check the formal design after direction confirmation and promotion. Use render_preview for unconfirmed options. Checks file hashes, pixel fidelity, screenshot treatment and visual quality; a full successful check records the validated revision for managed projects.',
     inputSchema: {
       project: projectRef,
       pageIds: z.array(z.string()).optional(),
       pixelCheck: z.boolean().optional().describe('Run the protected-pixel comparison (default true).'),
     },
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, (args) => run('validate_design', () => service.validateDesign(args)))
 
   server.registerTool('export_design', {
     title: 'Export design',
-    description: 'Deliver the final files: exact-size PNGs, a ZIP of them, and/or a re-editable project copy. Runs the integrity gate (asset hashes, protected-pixel fidelity) first and refuses on errors. Direction-preview pages are skipped unless named in pageIds. Writes to a new timestamped folder under exports/ unless outputDir is given; never overwrites files unless overwrite is true (only when the user asked). Also writes shotluma-export-report.json (integrity, per-screenshot presentation and permissions, warnings); summarise its screenPresentation for the user.',
+    description: 'Deliver exact-size PNGs, ZIP and/or an editable project after validation. An interactive workflow requires the actual user choice or explicit delegation and promotion; candidate preview pages cannot be exported in that workflow. Legacy explicit preview exports remain supported. The result includes the screenshot report, decision summary and editable project path. Only overwrite if the user asked.',
     inputSchema: {
       project: projectRef,
       pageIds: z.array(z.string()).optional().describe('Pages to export (default all).'),
@@ -402,17 +425,24 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
     async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: DESIGN_GUIDELINES }] }))
   server.registerResource('visual-styles', 'shotluma://visual-styles', { title: 'Visual style library', description: 'Generic visual styles, direction entry points (auto/custom/reference) and the direction workflow, as JSON.', mimeType: 'application/json' },
     async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(listVisualStyles(), null, 1) }] }))
+  server.registerResource('catalog-thumbnail', new ResourceTemplate('shotluma://catalog/{dimension}/{id}', { list: undefined }), {
+    title: 'Rendered style library thumbnail', description: 'A small render of a fictional product. No project assets are included.', mimeType: 'image/jpeg',
+  }, async (uri, { dimension, id }) => {
+    const jpeg = typeof dimension === 'string' && typeof id === 'string' ? await readCatalogThumbnail(dimension, id) : null
+    if (!jpeg) throw new DesignError('NOT_FOUND', 'No catalog thumbnail at this URI.')
+    return { contents: [{ uri: uri.href, mimeType: 'image/jpeg', blob: jpeg.toString('base64') }] }
+  })
   server.registerResource('operations', 'shotluma://operations', { title: 'Operation reference', description: 'Every apply_operations op and layer field.', mimeType: 'text/markdown' },
     async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: OPERATIONS_REFERENCE }] }))
 
   server.registerPrompt('design_workflow', {
     title: 'Design workflow',
-    description: 'Guide an assistant through a complete design → preview → fix → export loop.',
+    description: 'Route a brief to explore, fast or guided, compare real design options, collect the user’s decision and export.',
     argsSchema: { request: z.string().describe('What to design (sizes, assets folder, tone, language).') },
   }, ({ request }) => ({
     messages: [{
       role: 'user',
-      content: { type: 'text', text: `${DESIGN_GUIDELINES}\n\n---\nTask: ${request}\n\nUse the shotluma-design tools: create_project/open_project, import_assets, list_visual_styles → agree a visual direction with the user (skip if they already chose one or asked to generate directly) → set_visual_system, generate_layout or free apply_operations, render_preview, inspect_design/validate_design, targeted fixes, export_design. Keep screenshots unaltered.` },
+      content: { type: 'text', text: `${SERVER_INSTRUCTIONS}\n\n${DESIGN_GUIDELINES}\n\n---\nTask: ${request}` },
     }],
   }))
 

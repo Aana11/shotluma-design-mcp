@@ -11,6 +11,8 @@
  * Composition (where things go) stays with list_layout_styles / generate_layout.
  */
 import { VISUAL_STYLE_IDS, type VisualStyleId } from '../engine/schema.js'
+import { ART_DIRECTIONS, STYLE_AFFINITY } from '../art/catalog.js'
+import { thumbnailInfo } from './catalog-thumbnails.js'
 
 export type Range = [number, number]
 
@@ -199,13 +201,22 @@ export const DESIGN_DIRECTIONS = {
 
 /** The user-facing direction workflow, shared by the tool output, guidelines and skill. */
 export const DIRECTION_WORKFLOW = [
-  'If the user named a style, gave a full brand/visual spec, or asked to generate directly: skip the questions, save visualSystem (status "confirmed", confirmation = their words) and build.',
-  'Otherwise analyse what you know: product and category, the screenshots\' own palette and density, purpose (store listing, ad, social, launch), audience, language/market and brand rules.',
-  'Recommend 2–3 directions from this library (or a mix) as a short numbered list: name, one line on the look, one line on why it fits. Offer: pick one, mix (e.g. "1 + 3"), describe your own (custom), share a reference, or "you decide" (auto). Plain text only, so every MCP client can answer.',
-  'If the user wants to compare or is unsure: build 2–3 low-cost previews with the deterministic engine — one preview page per direction (add_page or duplicate_page with preview {direction,label}), same canvas, same screenshot and copy, so only the visual system differs. Make them truly different in at least three of: background treatment, palette temperature/contrast, type weight/case/scale, decoration, device frame and screen display, composition. render_preview with those pageIds and comparisonSheet true; give the user the sheet path (and per-page paths). Never redraw screenshots with an image generator.',
-  'When the user confirms (or picks, mixes or adjusts), save it with apply_operations → set_visual_system (status "confirmed", confirmation = their words), remove the unchosen preview pages (or keep them; export skips preview pages), and promote the chosen one with update_page {preview:null} if you reuse it.',
-  'Build the full design and series from the saved visualSystem. On later sessions, re-edits or new pages, read it from open_project / inspect_design and keep using it; change it only when the user asks (set_visual_system patch).',
+  'Open visual brief: explore. Complete visual direction or explicit delegation: fast. Requested guidance or a key ambiguity: guided.',
+  'Choose suitable combinations using the product, purpose, screenshot proportions, colors and density.',
+  'Explore: generate three contrasting options and render them on the same canvas, screenshots and copy. Offer Studio and chat selection.',
+  'After the user confirms or delegates, record the decision and promote that editable option with manage_candidates.',
+  'Reuse the confirmed visualSystem for related pages and later edits. To restyle, keep composition and presentation and change visualStyles.',
 ] as const
+
+const STYLE_ZH: Record<VisualStyleId, { summaryZh: string; goodForZh: string[] }> = {
+  minimal: { summaryZh: '用留白、简洁配色和清晰的标题突出产品。', goodForZh: ['效率工具', '应用商店缩略图', '界面细节展示'] },
+  premium: { summaryZh: '柔和光线、克制的用色和精致的材质感。', goodForZh: ['订阅产品', '金融与专业工具', '新品发布'] },
+  tech: { summaryZh: '以发光材质、空间线条和高对比呈现科技感。', goodForZh: ['开发工具', '数据分析', 'AI 与硬件'] },
+  playful: { summaryZh: '用鲜明色彩、有节奏的形状和轻松的字体表达活力。', goodForZh: ['社交平台', '亲子与生活应用', '活动宣传'] },
+  editorial: { summaryZh: '用杂志式字阶、网格和非对称留白组织内容。', goodForZh: ['阅读与新闻', '文化教育', '品牌故事'] },
+  soft: { summaryZh: '用自然色、轻柔形式和漫射光营造安静感。', goodForZh: ['健康与生活', '日记', '冥想'] },
+  bold: { summaryZh: '用大标题、大色块和高对比聚焦一个卖点。', goodForZh: ['产品发布', '体育与音乐', '广告与促销'] },
+}
 
 export function listVisualStyles(input: { ids?: string[]; detail?: 'summary' | 'full' } = {}) {
   const wanted = input.ids && input.ids.length > 0 ? input.ids : [...VISUAL_STYLE_IDS]
@@ -216,11 +227,18 @@ export function listVisualStyles(input: { ids?: string[]; detail?: 'summary' | '
     .map((style) => (input.detail === 'summary'
       ? { id: style.id, name: style.name, nameZh: style.nameZh, summary: style.summary, goodFor: style.goodFor, signals: style.signals, mixesWith: style.mixesWith }
       : style))
+    .map((style) => ({
+      ...style, ...STYLE_ZH[style.id], ...thumbnailInfo('style', style.id),
+      recommendedCombinations: STYLE_AFFINITY[style.id].slice(0, 3).map((artDirection) => ({
+        artDirection, composition: ART_DIRECTIONS[artDirection].defaultComposition, presentation: ART_DIRECTIONS[artDirection].defaultPresentation,
+      })),
+    }))
   return {
     styles,
     ...(unknown.length > 0 ? { unknownIds: unknown } : {}),
     directions: DESIGN_DIRECTIONS,
     workflow: DIRECTION_WORKFLOW,
+    studioRecommendation: { offer: true, launch: 'on_request' },
     mixing: 'Mix at most three styles; the first is dominant (palette and type), others contribute specific traits (e.g. premium + editorial = premium palette and light, editorial type and columns). State which trait comes from which style.',
     principles: [
       'Styles are guidance, not templates: derive concrete colors and fonts from the product, brand and request; the library fixes no brand palette, font or product category.',

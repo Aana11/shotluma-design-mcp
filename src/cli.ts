@@ -238,8 +238,8 @@ async function studioCommand(argv: string[]) {
   service.owner = 'studio'
   const studio = new StudioServer(service)
   const result = await studio.start({ project: projectDir, openBrowser: !argv.includes('--no-open') })
-  process.stderr.write(`ShotLuma Studio for ${projectDir}\n  ${result.url}\n  ${result.browser.launched ? 'Opened in your browser.' : 'Open this link in your browser.'} Runs only on this computer. Press Ctrl+C to stop.\n`)
-  out({ url: result.url, port: result.port, browser: result.browser })
+  process.stderr.write(`ShotLuma Studio for ${projectDir} (${result.projectId})\n  ${result.url}\n  ${result.browser.launched ? 'Browser launch requested. If no page appears, paste the link into your browser.' : 'Open this link in your browser.'}\n  Compare or edit, then use Continue with AI and return to your chat to say Continue. Press Ctrl+C to stop.\n`)
+  out({ url: result.url, port: result.port, projectId: result.projectId, serviceStatus: 'listening', browserPageStatus: 'unverified', browser: result.browser })
   const stop = async () => { await studio.stop(); await service.close(); process.exit(0) }
   process.on('SIGINT', () => void stop())
   process.on('SIGTERM', () => void stop())

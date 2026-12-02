@@ -1,10 +1,10 @@
-# ShotLuma Studio (since 0.4)
+# ShotLuma Studio
 
 An optional local web workbench in the same npm package. It is for looking, comparing, choosing, adjusting and commenting; the assistant keeps doing the design work over MCP. Nothing extra to install.
 
 ## Start and stop
 
-- **From your assistant:** "open ShotLuma Studio for this project". The assistant calls `open_studio`, your browser opens, and the assistant gives you the link in case it did not.
+- **From your assistant:** When options are ready, say “Open ShotLuma Studio.” The assistant shares the local URL and launcher status. Paste the URL into your browser if the page does not appear, or keep working in chat.
 - **From a terminal:** `npx shotluma-design-mcp studio <project folder>` (add `--no-open` to only print the link). Ctrl+C stops it.
 - Studio runs inside that process only while it runs. `close_studio` or ending the assistant session stops it. There is no background service.
 
@@ -12,13 +12,19 @@ An optional local web workbench in the same npm package. It is for looking, comp
 
 Studio is available in English and Simplified Chinese (简体中文). It follows the browser language and has a 中文 / EN switch in the top bar; the choice is remembered in that browser. Screenshot status, mismatch notices, display comparisons and common validation messages are shown in the chosen language.
 
+## Compare, confirm and continue
+
+Studio opens on the comparison when the project has options awaiting confirmation. Compare the large previews and their art direction, presentation and protection details. Select options to mix their dimensions, regenerate, or browse the illustrated style catalog. Confirm an option to save its page, round and revision. Inspect it to adjust copy and colors. Keep it as a formal design yourself, or use **Continue with AI** and send **Continue** in chat so the assistant can promote and refine it.
+
+![Studio comparing three real designs made from fictional notes-app screenshots](media/workflow/studio.jpg)
+
 ## What you can do
 
 | Area | What |
 |---|---|
 | Pages | Browse pages, 100% / fit / full-size preview |
-| Options | Compare candidates side by side, choose one, mark "not this", or **mix** two ("layout of A, mood of B, light of C"); toned-down expressions are explained |
-| Styles | The art-direction library (10 directions, compositions, presentations); tick up to four and generate options for the current page |
+| Options | Compare, confirm, mix, regenerate or inspect. Each card explains how the selected direction was adapted to keep the screenshots visible. |
+| Styles | Browse rendered samples by visual style, art direction, composition and presentation. Combine dimensions and preview them with your project assets. |
 | Properties | Edit copy, background color/gradient stops, recolor a color across the page (never the screenshots) |
 | Screenshots | Per screenshot: asked-for vs shown mode, who chose it and why, corner radius and hidden area, rotation/perspective/crop/cover/scale, permissions, file and pixel checks; mismatches are highlighted |
 | Screenshot display… | Zoomed real renders of your original corner and every option (hidden pixels in red), whether your corners contain content, a plain choice of mode and scope (this screenshot / page / project), and a **separate permission button** for cutting real corners |

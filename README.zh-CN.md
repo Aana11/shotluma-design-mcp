@@ -18,7 +18,7 @@
 
 <img src="docs/media/hero.jpg" alt="ShotLuma 用真实 App 截图制作的三张设计：应用商店页、暗色高级页、活泼快拍" width="100%">
 
-<sub>本页所有图片均由 ShotLuma 引擎用未经修改的番迹 App 截图渲染，没有使用任何生图模型。<a href="ASSET_LICENSES.md#fanji-readme-images">图片使用条款</a></sub>
+<sub>首页主图和产品案例使用未经修改的番迹 App 截图，交互流程和风格示例使用虚构应用截图，均由 ShotLuma 渲染。<a href="ASSET_LICENSES.md#fanji-readme-images">图片使用条款</a></sub>
 
 </div>
 
@@ -29,11 +29,25 @@
 把需求告诉你的 AI 助手。ShotLuma 给它一套真正的设计引擎：
 
 - **围绕截图做设计**：版式、字体、配色、设备外框、背景和装饰，任意尺寸：1290×2796 应用商店、1080×1350 帖子、1920×1080 横幅，或任何你需要的尺寸。
-- **先给方向，再动手**：没有指定风格时，助手会推荐两到三种（极简、高端质感、科技未来、活力创意、编辑排版、柔和自然、大胆视觉或组合），可以用你的真实截图快速渲染预览，并在整套系列里记住你的选择。
+- **先给方向，再动手**：新项目还没定视觉方向时，助手会渲染三种方案，等你选择或明确委托后再导出。
 - **自己检查自己**：在无头浏览器里真实测量，发现文字溢出、重叠、缺字体、对比度不足，导出前先修好。
 - **成品可以继续改**：精确尺寸的 PNG、ZIP，以及可重新打开修改的项目文件夹（`design.json` + 素材）。
 
 支持 **Claude Code、Codex、ZCode、DeepSeek Harness、Cursor、OpenCode、VS Code / GitHub Copilot**，以及其他能运行本地 MCP 服务器的客户端。不需要账号、不需要 API Key、不依赖云服务。
+
+## 比较设计方案，再导出成品
+
+交互式工作流已在 `main` 开发分支实现，将随 0.5.0 发布。
+
+> 帮我做一张竖屏宣传图，三张真机截图都放在同一张图里。
+
+如果还没定视觉方向，助手会导入原图，在相同画布上渲染三张不同方案。你可以说 **“用 B”**、**“混合 A 的构图和 C 的艺术方向”**、**“还有哪些风格？”**，也可以直接说 **“你来决定”**。
+
+说 **“打开 ShotLuma Studio”**，就能在本机浏览器里并排比较、修改和确认。也可以全程在聊天里选，浏览器启动失败时可手动打开链接。在 Studio 确认后，点 **交给 AI 继续**，再回到聊天发送 **“继续”**。助手会沿用所选方案的可编辑图层，精修并验证后，导出指定尺寸的 PNG。
+
+![用虚构笔记应用截图渲染的三张真实候选预览](docs/media/workflow/comparison.jpg)
+
+查看风格示例：[极简](src/style/thumbnails/style-minimal.jpg)、[高端质感](src/style/thumbnails/style-premium.jpg)、[编辑排版](src/style/thumbnails/style-editorial.jpg)、[柔和自然](src/style/thumbnails/style-soft.jpg)、[科技未来](src/style/thumbnails/style-tech.jpg)、[活力创意](src/style/thumbnails/style-playful.jpg)、[大胆视觉](src/style/thumbnails/style-bold.jpg)。[Studio 指南](docs/STUDIO.md) · [演示和测试结果](docs/ACCEPTANCE-0.5.md)
 
 ## 截图保持真实
 

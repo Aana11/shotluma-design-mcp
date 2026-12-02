@@ -48,6 +48,30 @@ export const ZH: Record<string, string> = {
   'Chose {label}': '选定了 {label}',
   'Saved your choice. The assistant will build the rest in this direction.': '已保存你的选择，AI 助手会按这个方向完成其余页面。',
   'Compare options': '比较方案',
+  'Design workflow': '设计流程',
+  'Choose a direction': '选择设计方向',
+  'Adjust the design': '调整设计',
+  'Confirm and continue with AI': '确认并让 AI 继续',
+  'Confirm “{label}”': '确认“{label}”',
+  'Confirm option': '确认方案',
+  'Choice saved. Return to chat when ready.': '已保存选择，准备好后请返回聊天。',
+  'Keep as formal design': '保留为正式设计',
+  'Inspect option': '查看方案详情',
+  Regenerate: '重新生成',
+  'Browse styles': '查看更多风格',
+  'Visual styles': '视觉风格',
+  'Style dimensions': '风格维度',
+  'Art direction': '艺术方向',
+  Composition: '构图',
+  Presentation: '呈现方式',
+  'From the screenshots': '从截图提取',
+  'Protection on': '原始截图保护已启用',
+  'Some assets are unprotected': '部分素材未启用保护',
+  'Preview selection': '预览所选搭配',
+  'View sample': '查看示例',
+  'View sample: {name}': '查看示例：{name}',
+  Mix: '混合',
+  'Visual style from': '视觉风格来自',
   'Same screenshots and copy — only the design differs. Click one to inspect it.': '截图和文案相同，只有设计不同。点击任意方案查看详情。',
   'Back to pages': '返回页面',
   'Full size': '原尺寸',
@@ -160,6 +184,10 @@ export const ZH: Record<string, string> = {
   'Select the text and copy it.': '请选中文字后复制。',
   '{name} — full size {w} × {h}': '{name} — 原尺寸 {w} × {h}',
   'Optional: anything else for the assistant?': '可选：还有什么要告诉 AI 助手的？',
+  'Save your choices and notes, then return to your AI chat and send “Continue”.': '保存选择和留言，然后返回 AI 对话并发送“继续”。',
+  'Saved for AI · return to chat': '已保存 · 请回到 AI 对话',
+  'Studio saves feedback locally. Send “Continue” in chat so the assistant reads it.': 'Studio 在本地保存反馈。请在对话中发送“继续”，让助手读取反馈。',
+  'Save and copy instructions': '保存并获取继续指令',
   'Your choices and notes are saved in the project. Send them to the assistant, then tell it to continue in your chat.': '你的选择和留言已保存在项目中。发送给 AI 助手后，在聊天中让它继续即可。',
   'Sent — now tell your assistant': '已发送 — 现在告诉你的 AI 助手',
   'Paste this into your AI chat (any assistant that has ShotLuma connected):': '把这句话粘贴到 AI 聊天中（任何已连接 ShotLuma 的助手都可以）：',
@@ -273,6 +301,8 @@ export function t(key: string, params: Record<string, string | number> = {}): st
 /** Chinese for the composer's "degraded" notes (they name the permission that was missing). */
 export function degradedText(note: string): string {
   if (current !== 'zh') return note
+  if (/All supplied screenshots/i.test(note)) return '所有截图保持端正并分开摆放，单屏、叠放或倾斜处理已调整为适合整组截图的布局。'
+  if (/framed device is used/i.test(note)) return '使用设备外框以呈现所请求的截图展示方式。'
   if (/rotation/i.test(note)) return '为保持截图原样，未旋转或倾斜（需要你授权“旋转”）。'
   if (/perspective/i.test(note)) return '未使用透视转角（需要你授权“透视”）。'
   if (/occlusion/i.test(note)) return '卡片并排而不重叠（需要你授权“遮挡”）。'

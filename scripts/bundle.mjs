@@ -44,6 +44,7 @@ fs.mkdirSync(path.join(ROOT, 'dist', 'studio'), { recursive: true })
 fs.writeFileSync(path.join(ROOT, 'dist', 'studio', 'app.js'), ui.outputFiles[0].text)
 fs.copyFileSync(path.join(ROOT, 'src', 'studio', 'ui', 'app.css'), path.join(ROOT, 'dist', 'studio', 'app.css'))
 fs.copyFileSync(path.join(ROOT, 'src', 'studio', 'ui', 'index.html'), path.join(ROOT, 'dist', 'studio', 'index.html'))
+fs.cpSync(path.join(ROOT, 'src', 'style', 'thumbnails'), path.join(ROOT, 'dist', 'catalog'), { recursive: true })
 
 // The shebang must stay on line 1 of the CLI (esbuild keeps it above the banner).
 const cli = fs.readFileSync(path.join(ROOT, 'dist', 'cli.js'), 'utf8')

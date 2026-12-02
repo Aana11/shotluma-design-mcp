@@ -8,6 +8,8 @@
  */
 import type { ArtDirectionId, CompositionId, PresentationId, VisualStyleId } from '../engine/schema.js'
 
+import { thumbnailInfo } from '../style/catalog-thumbnails.js'
+
 export type ArtDirectionSpec = {
   id: ArtDirectionId
   name: string
@@ -227,6 +229,7 @@ export const STYLE_AFFINITY: Record<VisualStyleId, ArtDirectionId[]> = {
 export function listArtDirections(input: { detail?: 'summary' | 'full' } = {}) {
   const summary = input.detail === 'summary'
   return {
+    studioRecommendation: { offer: true, launch: 'on_request' },
     dimensions: {
       visualStyle: 'Look: palette relationships, type character, contrast, decoration density. See list_visual_styles (minimal, premium, tech, playful, editorial, soft, bold).',
       composition: 'Structure: where product, copy and supporting zones sit.',
@@ -234,10 +237,10 @@ export function listArtDirections(input: { detail?: 'summary' | 'full' } = {}) {
       presentation: 'How the screenshots appear: device, card, stack, callouts, sequence.',
     },
     artDirections: Object.values(ART_DIRECTIONS).map((spec) => (summary
-      ? { id: spec.id, name: spec.name, nameZh: spec.nameZh, idea: spec.idea, goodFor: spec.goodFor, defaultComposition: spec.defaultComposition, defaultPresentation: spec.defaultPresentation }
-      : spec)),
-    compositions: Object.values(COMPOSITIONS),
-    presentations: Object.values(PRESENTATIONS),
+      ? { id: spec.id, name: spec.name, nameZh: spec.nameZh, idea: spec.idea, ideaZh: spec.ideaZh, goodFor: spec.goodFor, goodForZh: spec.goodForZh, defaultComposition: spec.defaultComposition, defaultPresentation: spec.defaultPresentation, ...thumbnailInfo('art', spec.id) }
+      : { ...spec, ...thumbnailInfo('art', spec.id) })),
+    compositions: Object.values(COMPOSITIONS).map((spec) => ({ ...spec, ...thumbnailInfo('composition', spec.id) })),
+    presentations: Object.values(PRESENTATIONS).map((spec) => ({ ...spec, ...thumbnailInfo('presentation', spec.id) })),
     combining: [
       'Pick one art direction (optionally a secondaryArtDirection that adds its light/material, not its structure), one composition, one presentation, and 0–3 visual styles (empty = the saved visual system).',
       'Defaults: each art direction names a default composition and presentation; any other combination is valid.',
@@ -245,8 +248,8 @@ export function listArtDirections(input: { detail?: 'summary' | 'full' } = {}) {
       'An art direction never grants anything. Tilt, perspective, crop, overlap and real corners on protected screenshots need the user\'s explicit permission (set_asset_protection); without it the composer uses the upright, uncovered version and lists what it toned down in "degraded".',
     ],
     workflow: [
-      'generate_candidates for one page (2–4 combos) → render_preview {comparisonSheet:true} or open_studio → the user picks, mixes ("composition of A + light of B") or comments.',
-      'manage_candidates select → the choice is saved to visualSystem.art → compose_series builds the remaining pages with the same combination.',
+      'Explore: generate_candidates (default three), render_preview, then offer the preview links and Studio or chat selection.',
+      'After a choice or explicit delegation: manage_candidates select and promote, then compose_series for the remaining pages.',
     ],
   }
 }

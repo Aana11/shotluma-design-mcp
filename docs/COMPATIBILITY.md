@@ -12,6 +12,12 @@ All clients use the same npm package (`shotluma-design-mcp`), the same stdio MCP
 | ❔ **Not verified** | No evidence yet |
 | ⛔ **Not supported** | Cannot work by design |
 
+## Interactive workflow (0.5.0 development)
+
+The workflow uses standard MCP tools, resources and a prompt. Any plain chat client can take a selection, and the assistant can offer the optional local Studio. Existing 0.4 projects and calls without `workflowMode` retain the original export path. An assistant can reuse a confirmed visual system on edits or reopen it at the user's request with `set_workflow_mode`.
+
+The [0.5 acceptance report](ACCEPTANCE-0.5.md) includes real Codex CLI and Studio evidence and separate protocol regression coverage. The 0.5 interaction has not been re-run in the other client hosts below.
+
 ## Matrix (engine 0.3.0, Windows 11 x64, Node 24.16)
 
 | Area | Claude Code 2.1.330 | Codex | ZCode CLI 0.16.9 | DeepSeek Harness 0.1.7-rc.2 | VS Code 1.146 / Copilot | Cursor | OpenCode |

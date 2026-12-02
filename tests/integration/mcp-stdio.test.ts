@@ -53,20 +53,25 @@ describe('MCP stdio server', () => {
 
     expect(session.client.getServerVersion()?.name).toBe('shotluma-design-mcp')
     expect(session.client.getInstructions()).toContain('protected')
+    expect(session.client.getInstructions()).toMatch(/explore by default/)
     const tools = await session.client.listTools()
     expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
       'apply_operations', 'close_studio', 'compose_series', 'create_project', 'delete_project', 'export_design', 'generate_candidates', 'generate_layout',
       'get_server_info', 'get_studio_feedback', 'get_studio_state', 'import_assets', 'inspect_design', 'list_art_directions', 'list_layout_styles',
       'list_projects', 'list_visual_styles', 'manage_candidates', 'manage_history', 'open_project', 'open_studio', 'preview_screen_display',
-      'render_preview', 'resolve_studio_feedback', 'validate_design',
+      'render_preview', 'resolve_studio_feedback', 'set_workflow_mode', 'validate_design',
     ])
     for (const tool of tools.tools) expect(tool.inputSchema.type).toBe('object')
     const resources = await session.client.listResources()
     expect(resources.resources.map((resource) => resource.uri)).toContain('shotluma://guidelines')
     const guide = await session.client.readResource({ uri: 'shotluma://guidelines' })
     expect(JSON.stringify(guide)).toContain('Series consistency')
+    const thumbnail = await session.client.readResource({ uri: 'shotluma://catalog/style/editorial' })
+    expect(thumbnail.contents[0]).toMatchObject({ mimeType: 'image/jpeg', blob: expect.stringMatching(/^\/9j/) })
     const prompts = await session.client.listPrompts()
     expect(prompts.prompts.map((prompt) => prompt.name)).toContain('design_workflow')
+    const flow = await session.client.getPrompt({ name: 'design_workflow', arguments: { request: 'Create a portrait promo with three screenshots.' } })
+    expect(flow.messages[0]?.content).toMatchObject({ type: 'text', text: expect.stringContaining('explore by default') })
 
     const pkgVersion = (JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string }).version
     expect(session.client.getServerVersion()?.version).toBe(pkgVersion)

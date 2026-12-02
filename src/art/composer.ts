@@ -21,6 +21,7 @@ import { deviceGeometry, type Rect } from '../engine/geometry.js'
 import type { ArtCombo, ArtDirectionId, DeviceLayer, GrantableEffect, ScreenDisplay } from '../engine/schema.js'
 import type { FontSet } from './fonts.js'
 import type { Palette } from './palette.js'
+import { VISUAL_STYLES } from '../style/visual-styles.js'
 
 export type ComposeItem = { assetId: string; aspect: number; protected: boolean; grants: GrantableEffect[] }
 export type ComposeText = { headline?: string; subheadline?: string; eyebrow?: string; features?: string[] }
@@ -36,6 +37,7 @@ export type ComposeRequest = {
   /** Effective screen display the devices will inherit (geometry depends on it). */
   display: ScreenDisplay
   seed: number
+  keepAllScreens?: boolean
   series?: { index: number; count: number }
 }
 
@@ -341,6 +343,7 @@ function placeProducts(ctx: Ctx, heroOverride?: Rect): void {
     layer: { type: 'device', name: 'product', frame: frameFor(item.aspect), assetId: item.assetId, x: r1(rect.x), y: r1(rect.y), width: r1(rect.width), frameOptions: { color: ctx.frameColor }, ...(ctx.deviceShadows.length > 0 ? { shadows: ctx.deviceShadows } : {}), ...extra },
   })
   const cardRadius = (item: ComposeItem, rect: Rect) => {
+    if (req.keepAllScreens) return 0
     const wanted = Math.min(rect.width, rect.height) * 0.045
     if (!item.protected || item.grants.includes('cornerRadius')) return r1(wanted)
     return r1(Math.min(wanted, Math.min(rect.width, rect.height) * 0.03))
@@ -350,6 +353,35 @@ function placeProducts(ctx: Ctx, heroOverride?: Rect): void {
     layer: { type: 'image', name: 'product card', assetId: item.assetId, x: r1(rect.x), y: r1(rect.y), width: r1(rect.width), fit: 'contain', cornerRadius: cardRadius(item, rect), border: { width: r1(Math.max(2, ctx.u * 0.006)), color: ctx.pal.dark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.9)' }, ...(ctx.deviceShadows.length > 0 ? { shadows: ctx.deviceShadows } : {}), ...extra },
   })
   const first = items[index] ?? items[0]!
+  if (req.keepAllScreens && (items.length > 1 || req.display !== 'preserve' && (presentation === 'card-stack' || presentation === 'frameless-card'))) {
+    const cards = (presentation === 'card-stack' || presentation === 'frameless-card') && req.display === 'preserve'
+    const fit = (item: ComposeItem, box: Rect) => cards ? fitCard(item.aspect, box) : fitDevice(frameFor(item.aspect), item.aspect, box, req.display)
+    const gap = Math.min(ctx.u * 0.035, hero.width / (items.length * 2), hero.height / (items.length * 2))
+    // Choose the grid that gives the smallest screen the most room. Center the last row.
+    const grids = items.map((_, i) => {
+      const columns = i + 1
+      const rows = Math.ceil(items.length / columns)
+      const width = (hero.width - (columns - 1) * gap) / columns
+      const height = (hero.height - (rows - 1) * gap) / rows
+      const rects = items.map((item, j) => {
+        const row = Math.floor(j / columns)
+        const inRow = Math.min(columns, items.length - row * columns)
+        const x = hero.x + (columns - inRow) * (width + gap) / 2 + (j % columns) * (width + gap)
+        const y = hero.y + row * (height + gap)
+        return fit(item, { x, y, width, height })
+      })
+      return { rects, minArea: Math.min(...rects.map((rect) => rect.width * rect.height)) }
+    })
+    const largest = grids.reduce((best, grid) => grid.minArea > best.minArea ? grid : best)
+    const lineup = grids.at(-1)!
+    const useLineup = req.combo.composition === 'hero-center' && items.length <= 3 && lineup.minArea >= largest.minArea * 0.8
+    const { rects } = useLineup ? lineup : largest
+    items.forEach((item, i) => ctx.products.push(cards ? card(item, rects[i]!) : device(item, rects[i]!)))
+    ctx.degraded.push(items.length > 1
+      ? 'All supplied screenshots are kept upright and separate. The single-screen, stacked or tilted treatment is adapted to fit the whole set.'
+      : 'A framed device is used to show the requested screen display mode.')
+    return
+  }
   switch (presentation) {
     case 'device-hero':
     case 'screen-sequence': {
@@ -573,7 +605,7 @@ const DIRECTIONS: Record<ArtDirectionId, Direction> = {
   'feature-focus': {
     prepare(ctx) {
       const { pal, sk, W, u } = ctx
-      const labelled = (ctx.req.text.features ?? []).filter(Boolean).length > 0
+      const labelled = !ctx.req.keepAllScreens && (ctx.req.text.features ?? []).filter(Boolean).length > 0
       if (labelled && !sk.aux) {
         // Leave a callout column beside the product.
         const share = W > ctx.H * 1.15 ? 0.5 : 0.66
@@ -596,6 +628,7 @@ const DIRECTIONS: Record<ArtDirectionId, Direction> = {
       const c = center(p)
       ctx.background = { type: 'solid', color: pal.bg, pattern: { kind: 'dots', color: withAlpha(pal.text, 0.07), size: r1(u * 0.04) } }
       ctx.back.push({ type: 'shape', name: 'spotlight', shape: 'ellipse', x: r1(c.x - p.width * 1.0), y: r1(c.y - p.height * 0.55), width: r1(p.width * 2), height: r1(p.height * 1.1), fill: { type: 'radial', cx: 0.5, cy: 0.5, stops: [{ color: withAlpha(pal.accent, 0.28), at: 0 }, { color: withAlpha(pal.accent, 0), at: 1 }] }, blur: r1(u * 0.04) })
+      if (req.keepAllScreens) return
       const features = (req.text.features ?? []).filter(Boolean).slice(0, 3)
       if (features.length === 0) {
         ctx.notes.push('Feature callouts need short labels (text.features); none were given, so only the spotlight is used.')
@@ -837,7 +870,13 @@ export function compose(req: ComposeRequest): ComposeResult {
   if (req.items.length === 0) throw new Error('compose needs at least one screenshot')
   const primary = DIRECTIONS[req.combo.artDirection]
   primary.prepare(ctx)
+  if (req.keepAllScreens && req.combo.visualStyles[0]) {
+    const { headlineWeight, headlineScale } = VISUAL_STYLES[req.combo.visualStyles[0]].parameters
+    ctx.typo = { ...ctx.typo, weight: clamp(ctx.typo.weight, ...headlineWeight), scale: clamp(ctx.typo.scale * 0.11, ...headlineScale) / 0.11 }
+  }
   placeProducts(ctx)
+  const featureCopy = req.keepAllScreens ? (req.text.features ?? []).filter(Boolean).join(' · ') : ''
+  if (featureCopy) ctx.req = { ...req, text: { ...req.text, subheadline: [req.text.subheadline, featureCopy].filter(Boolean).join('\n') } }
   addText(ctx)
   primary.atmosphere(ctx)
   if (req.combo.secondaryArtDirection && req.combo.secondaryArtDirection !== req.combo.artDirection) {
@@ -857,7 +896,13 @@ export function compose(req: ComposeRequest): ComposeResult {
     if (zones.some((zone) => intersects(zone, rect))) delete layer['backdropBlur']
   }
   // Integer placement keeps screenshots on whole pixels (crisper, exact fidelity checks).
-  for (const product of ctx.products) for (const key of ['x', 'y', 'width'] as const) product.layer[key] = Math.round(Number(product.layer[key]))
+  for (const product of ctx.products) {
+    for (const key of ['x', 'y', 'width'] as const) product.layer[key] = Math.round(Number(product.layer[key]))
+    if (req.keepAllScreens && req.items.length > 1) {
+      delete product.layer['perspective']
+      delete product.layer['rotation']
+    }
+  }
   return {
     background: ctx.background,
     layers: [...ctx.back, ...ctx.text, ...ctx.products.map((p) => p.layer), ...ctx.front],

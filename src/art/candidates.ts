@@ -8,7 +8,7 @@ import {
 } from '../engine/schema.js'
 import { DesignError } from '../errors.js'
 import { ART_DIRECTIONS, STYLE_AFFINITY } from './catalog.js'
-import type { ComposeText } from './composer.js'
+import type { ComposeResult, ComposeText } from './composer.js'
 
 export type ComboInput = {
   artDirection: ArtDirectionId
@@ -35,14 +35,16 @@ export function completeCombo(input: ComboInput, fallbackStyles: VisualStyleId[]
 }
 
 /** Picks `count` contrasting combinations: distinct art directions and distinct compositions. */
-export function autoCombos(count: number, styles: VisualStyleId[], screenshots: number, exclude: ArtDirectionId[] = []): ArtCombo[] {
-  const preferred = [...new Set([...styles.flatMap((style) => STYLE_AFFINITY[style]), ...ART_DIRECTION_IDS])].filter((id) => !exclude.includes(id))
+export function autoCombos(count: number, styles: VisualStyleId[], screenshots: number, exclude: ArtDirectionId[] = [], explore = false): ArtCombo[] {
+  const contrasting: ArtDirectionId[] = explore ? ['cinematic-hero', 'typography-driven', 'organic-art', 'neo-brutalism'] : []
+  const preferred = [...new Set([...styles.flatMap((style) => STYLE_AFFINITY[style]), ...contrasting, ...ART_DIRECTION_IDS])].filter((id) => !exclude.includes(id))
   const out: ArtCombo[] = []
   const usedCompositions = new Set<string>()
   for (const id of preferred) {
     if (out.length >= count) break
     if (id === 'continuous-story') continue // a series direction: offered through compose_series
-    const combo = completeCombo({ artDirection: id }, styles, screenshots)
+    const style = ART_DIRECTIONS[id].pairsWith[0]
+    const combo = completeCombo({ artDirection: id }, explore && styles.length === 0 && style ? [style] : styles, screenshots)
     if (usedCompositions.has(combo.composition)) continue
     usedCompositions.add(combo.composition)
     out.push(combo)
@@ -59,6 +61,39 @@ export function assertDistinct(combos: ArtCombo[]): string[] {
   const compositions = combos.map((combo) => combo.composition)
   if (new Set(compositions).size < compositions.length) notes.push('Some candidates share a composition; they still differ in art direction. Prefer distinct compositions for a clearer choice.')
   return notes
+}
+
+export function describeComposition(result: ComposeResult, combo: ArtCombo, width: number, height: number) {
+  const ratio = (n: number, size: number) => Math.round(n / size * 100)
+  const headline = result.layers.find((layer) => layer.name === 'headline')
+  const style = headline?.style as Record<string, unknown> | undefined
+  return {
+    artDirection: combo.artDirection,
+    screenshotBoxesPercent: result.productRects.map((rect) => [ratio(rect.x, width), ratio(rect.y, height), ratio(rect.width, width), ratio(rect.height, height)]),
+    titlePercent: headline ? [ratio(Number(headline.x), width), ratio(Number(headline.y), height), ratio(Number(headline.width), width)] : [],
+    typography: style && { align: style.align, family: style.fontFamily, weight: style.fontWeight, size: style.fontSize, case: style.textTransform ?? 'original' },
+    background: result.background,
+    decoration: [...new Set(result.layers.filter((layer) => layer.type === 'shape' || layer.type === 'path').map((layer) => layer.name))],
+    screenshotTreatment: result.layers.filter((layer) => layer.type === 'device' || layer.type === 'image').map((layer) => layer.frame ?? 'card'),
+  }
+}
+
+export function compareCompositions(options: { pageId: string; design: ReturnType<typeof describeComposition> }[]) {
+  return options.flatMap((left, i) => options.slice(i + 1).map((right) => {
+    const { design: a } = left
+    const { design: b } = right
+    const positions = (d: typeof a) => [...d.titlePercent, ...d.screenshotBoxesPercent.flat()]
+    const geometry = Math.max(0, ...positions(a).map((n, index) => Math.abs(n - (positions(b)[index] ?? 0))))
+    const changed = (x: unknown, y: unknown) => JSON.stringify(x) !== JSON.stringify(y)
+    const dimensions = [
+      ...(geometry >= 4 ? ['composition'] : []),
+      ...(a.artDirection !== b.artDirection && changed(a.decoration, b.decoration) ? ['art_direction_and_space'] : []),
+      ...(changed(a.typography, b.typography) ? ['typography'] : []),
+      ...(changed(a.background, b.background) ? ['background_and_light'] : []),
+      ...(changed(a.screenshotTreatment, b.screenshotTreatment) ? ['screenshot_presentation'] : []),
+    ]
+    return { pages: [left.pageId, right.pageId], dimensions, largestLayoutDifferencePercent: geometry, distinct: geometry >= 4 && dimensions.length >= 3 }
+  }))
 }
 
 export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'

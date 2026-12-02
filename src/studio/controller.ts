@@ -7,7 +7,6 @@
  * created only for folders inside the allowed directories. Edits are restricted to a small set of
  * operations, always carry expectedRevision, and are recorded with actor "user".
  */
-import sharp from 'sharp'
 import { listArtDirections } from '../art/catalog.js'
 import { newId } from '../engine/ids.js'
 import { SCREEN_DISPLAYS, type Page, type Project } from '../engine/schema.js'
@@ -60,12 +59,14 @@ export class StudioController {
       case 'edit.apply': return this.applyEdit(this.dirOf(p['handle']), p['operations'], p['expectedRevision'], String(p['summary'] ?? 'Edited in Studio'))
       case 'candidates.generate': {
         const combos = Array.isArray(p['combos']) ? p['combos'] : undefined
-        return this.service.generateCandidates({ project: this.dirOf(p['handle']), pageId: String(p['pageId']), ...(combos ? { combos: combos as never } : {}), createdBy: 'studio', ...(typeof p['expectedRevision'] === 'number' ? { expectedRevision: p['expectedRevision'] } : {}) })
+        if (typeof p['expectedRevision'] !== 'number') throw new DesignError('INVALID_INPUT', 'Studio candidate generation needs expectedRevision.')
+        return this.service.generateCandidates({ project: this.dirOf(p['handle']), pageId: String(p['pageId']), ...(typeof p['basisPageId'] === 'string' ? { basisPageId: p['basisPageId'] } : {}), ...(combos ? { combos: combos as never } : {}), createdBy: 'studio', expectedRevision: p['expectedRevision'] })
       }
       case 'candidates.action': {
         const action = String(p['action'])
         if (!['select', 'reject', 'promote', 'mix', 'remove'].includes(action)) throw new DesignError('INVALID_INPUT', `Unknown candidate action ${action}.`)
-        return this.service.manageCandidates({ project: this.dirOf(p['handle']), action: action as 'select', by: 'user', ...(p['pageId'] ? { pageId: String(p['pageId']) } : {}), ...(p['note'] ? { note: String(p['note']).slice(0, 600) } : {}), ...(p['mix'] ? { mix: p['mix'] as never } : {}), ...(p['replaceSource'] ? { replaceSource: true } : {}), ...(p['status'] ? { status: p['status'] as never } : {}), ...(typeof p['expectedRevision'] === 'number' ? { expectedRevision: p['expectedRevision'] } : {}) })
+        if (typeof p['expectedRevision'] !== 'number') throw new DesignError('INVALID_INPUT', 'Studio candidate actions need expectedRevision.')
+        return this.service.manageCandidates({ project: this.dirOf(p['handle']), action: action as 'select', by: 'user', ...(p['pageId'] ? { pageId: String(p['pageId']) } : {}), ...(p['note'] ? { note: String(p['note']).slice(0, 600) } : {}), ...(p['mix'] ? { mix: p['mix'] as never } : {}), ...(typeof p['replaceSource'] === 'boolean' ? { replaceSource: p['replaceSource'] } : {}), ...(p['status'] ? { status: p['status'] as never } : {}), expectedRevision: p['expectedRevision'] }, 'studio')
       }
       case 'history.list': return this.service.manageHistory({ project: this.dirOf(p['handle']), action: 'list', limit: 100 })
       case 'history.action': {
@@ -198,20 +199,23 @@ export class StudioController {
 
   // ---- binary endpoints ---------------------------------------------------
 
-  async renderPage(handle: string, pageId: string, width: number, revision?: number): Promise<Binary> {
+  async renderPage(handle: string, pageId: string, width: number, revision?: number, expectedRevision?: number): Promise<Binary> {
     const dir = this.dirOf(handle)
     const source = revision !== undefined ? (await this.service.readRevision({ project: dir, revision })).project : (await this.service.load(dir)).project
     const current = revision !== undefined ? (await this.service.load(dir)).project : source
+    if (expectedRevision !== undefined && expectedRevision !== current.revision) throw new DesignError('REVISION_CONFLICT', 'This preview is out of date. Reload the current design.', { currentRevision: current.revision })
     const project: Project = { ...source, assets: [...new Map([...source.assets, ...current.assets].map((asset) => [asset.id, asset])).values()] }
     const page = project.pages.find((item) => item.id === pageId)
     if (!page) throw new DesignError('PAGE_NOT_FOUND', `Page ${pageId} not found.`)
     const w = Math.max(64, Math.min(Math.round(width) || 480, Math.max(page.width, 64)))
-    const key = `page:${dir}:${source.revision}:${pageId}:${w}`
+    const candidateLimit = page.preview?.candidate ? this.service.config.limits.candidatePreviewMaxSide ?? 960 : Infinity
+    const maxSide = Math.min(candidateLimit, Math.round(w / page.width * Math.max(page.width, page.height)))
+    const key = `page:${dir}:${source.revision}:${current.revision}:${pageId}:${maxSide}`
     const hit = this.renders.get(key)
     if (hit) return { type: 'image/png', data: hit }
     const drawn = effectivePage(project, page)
-    const render = await this.service.renderer.renderPage({ projectDir: dir, project, page: drawn, html: { mode: 'full' }, screenshot: true, measure: false, checkFonts: false })
-    const data = w >= page.width ? render.png! : await sharp(render.png!).resize({ width: w }).png().toBuffer()
+    const render = await this.service.renderer.renderPage({ projectDir: dir, project, page: drawn, html: { mode: 'full' }, screenshot: true, measure: false, checkFonts: false, maxSide })
+    const data = render.png!
     this.cache(key, data)
     return { type: 'image/png', data }
   }

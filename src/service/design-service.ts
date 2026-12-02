@@ -12,9 +12,9 @@ import { deviceGeometryFor, flattenLayers, layerSize, roundRect, protectedConten
 import { newId } from '../engine/ids.js'
 import { applyOperations, assetLookup } from '../engine/operations.js'
 import { effectiveScreenRadius, hasGrant, isProtected, layerAssetId } from '../engine/protection.js'
-import { Brand, Page, SCHEMA_VERSION, VisualSystem, type Layer, type Page as PageT, type Project } from '../engine/schema.js'
+import { Brand, Page, SCHEMA_VERSION, VisualSystem, type Layer, type Page as PageT, type Project, type WorkflowMode } from '../engine/schema.js'
 import { DesignError } from '../errors.js'
-import { generateLayouts, LAYOUT_STYLES, type LayoutStyle } from '../layout/layouts.js'
+import { generateLayouts, LAYOUT_LABELS, LAYOUT_STYLES, type LayoutStyle } from '../layout/layouts.js'
 import { Renderer, type RenderOutput } from '../renderer/renderer.js'
 import { PathGuard } from '../security/paths.js'
 import { DESIGN_FILE, initProjectDir, loadProject, projectExists, saveProject } from '../project/store.js'
@@ -22,11 +22,11 @@ import { listVisualStyles } from '../style/visual-styles.js'
 import { effectiveProject, presentationReport, SCREEN_DISPLAY_GUIDE, type PresentationEntry } from '../presentation/screen-display.js'
 import { displayPreviewSheet, previewScreenDisplay } from '../presentation/display-preview.js'
 import { ART_DIRECTIONS, listArtDirections } from '../art/catalog.js'
-import { assertDistinct, autoCombos, completeCombo, LETTERS, screenshotsFor, seedOf, textFromPage, type ComboInput } from '../art/candidates.js'
+import { assertDistinct, autoCombos, compareCompositions, completeCombo, describeComposition, LETTERS, screenshotsFor, seedOf, textFromPage, type ComboInput } from '../art/candidates.js'
 import { compose, type ComposeText } from '../art/composer.js'
 import { fontsFor } from '../art/fonts.js'
 import { derivePalette, productColors } from '../art/palette.js'
-import { readVerifiedAsset } from '../renderer/renderer.js'
+import { readVerifiedAsset, verifiedAsset, type RenderRequest } from '../renderer/renderer.js'
 import type { ArtCombo, CandidateMeta } from '../engine/schema.js'
 import { withProjectLock } from '../project/lock.js'
 import { readIndex, readSnapshot, recordRevision, restoredProject, setRedo, stateOf, type Actor } from '../project/history.js'
@@ -34,6 +34,8 @@ import { continuePhrase, newFeedback, readCollab, writeCollab, type FeedbackItem
 import { assertConsistent } from '../engine/operations.js'
 import { checkFidelity, type FidelityReport } from '../validation/fidelity.js'
 import { checkAssetFiles, integrityIssues, referencedAssetIds, validatePage, type Issue } from '../validation/validate.js'
+import { activeCandidates, checkWorkflowExport, isInteractive, workflowInfo } from './workflow.js'
+import { thumbnailInfo } from '../style/catalog-thumbnails.js'
 
 export type PageSpec = { id?: string; name?: string; width: number; height: number; background?: Record<string, unknown> }
 
@@ -52,6 +54,7 @@ export class DesignService {
   readonly renderer: Renderer
   private readonly registry = new Map<string, string>()
   private readonly locks = new Map<string, Promise<unknown>>()
+  private readonly candidateRenders = new Map<string, RenderOutput>()
   /** Shown in lock files and history ("mcp" or "studio"). */
   owner = 'mcp'
 
@@ -153,7 +156,7 @@ export class DesignService {
   // 1. create_project
   // ---------------------------------------------------------------------------
 
-  async createProject(input: { name: string; directory: string; width?: number; height?: number; pages?: PageSpec[]; brand?: unknown; visualSystem?: unknown }) {
+  async createProject(input: { name: string; directory: string; width?: number; height?: number; pages?: PageSpec[]; brand?: unknown; visualSystem?: unknown; workflowMode?: WorkflowMode }) {
     const dir = this.guard.resolve(input.directory, 'project')
     if (await projectExists(dir)) throw new DesignError('PROJECT_EXISTS', `${dir} already contains a ${DESIGN_FILE}. Use open_project.`)
     const brand = await this.loadBrand(input.brand)
@@ -171,6 +174,7 @@ export class DesignService {
       revision: 0,
       brand,
       visualSystem,
+      ...(input.workflowMode ? { workflow: { mode: input.workflowMode } } : {}),
       assets: [],
       pages: [],
       audit: [{ at: nowIso, action: 'create_project', detail: `${brand ? 'with brand configuration' : 'no brand configuration'}${visualSystem ? `; visual system ${visualSystem.direction} (${visualSystem.status})` : ''}` }],
@@ -190,9 +194,10 @@ export class DesignService {
       pages: project.pages.map((page) => this.pageSummary(project, page)),
       brand: project.brand,
       visualSystem: project.visualSystem,
-      next: project.visualSystem
-        ? 'import_assets → generate_layout or apply_operations using the saved visualSystem → render_preview.'
-        : 'import_assets → choose a visual direction (list_visual_styles; recommend 2–3 unless the user already chose or asked to generate directly) → set_visual_system → generate_layout or apply_operations → render_preview. Read shotluma://guidelines for the design guide.',
+      ...workflowInfo(project),
+      next: isInteractive(project)
+        ? 'Import the original assets. Use generate_candidates and render_preview to show three options, then offer Studio and chat selection.'
+        : 'import_assets → generate_layout, compose_series or apply_operations → render_preview. Reuse a confirmed visualSystem.',
     }
   }
 
@@ -213,12 +218,28 @@ export class DesignService {
       updatedAt: project.updatedAt,
       brand: project.brand,
       visualSystem: project.visualSystem,
+      ...workflowInfo(project),
       ...(project.visualSystem ? {} : { visualSystemHint: 'No visual system saved yet. Before designing, choose a direction (list_visual_styles) and save it with set_visual_system so later pages stay consistent.' }),
       pages: project.pages.map((page) => this.pageSummary(project, page)),
       assets: project.assets.map((asset) => ({ ...this.assetSummary(asset), integrity: integrity.find((item) => item.assetId === asset.id) })),
       recoverable: problems.length === 0,
       problems,
     }
+  }
+
+  async setWorkflowMode(input: { project: string; mode: WorkflowMode; userRequest: string; expectedRevision?: number }) {
+    const dir = this.resolveProjectDir(input.project)
+    const request = input.userRequest.trim().slice(0, 600)
+    if (!request) throw new DesignError('AUTHORIZATION_REQUIRED', 'Record the user’s request to change the workflow mode.')
+    return this.withLock(dir, async () => {
+      const { project } = await this.load(dir)
+      this.assertRevision(project, input.expectedRevision)
+      const updated: Project = { ...project, workflow: { mode: input.mode }, revision: project.revision + 1, updatedAt: new Date().toISOString() }
+      updated.audit = [...project.audit, { at: updated.updatedAt, action: 'set_workflow_mode', detail: `${input.mode}: ${request}` }]
+      await saveProject(dir, updated)
+      await recordRevision(dir, project, updated, { actor: 'user', summary: `Changed workflow to ${input.mode}: ${request}` })
+      return { projectId: updated.id, revision: updated.revision, ...workflowInfo(updated) }
+    })
   }
 
   // ---------------------------------------------------------------------------
@@ -300,6 +321,7 @@ export class DesignService {
   // ---------------------------------------------------------------------------
 
   async importAssets(input: { project: string; assets: ImportItem[] }) {
+    const started = performance.now()
     const dir = this.resolveProjectDir(input.project)
     return this.withLock(dir, async () => {
       const { project } = await this.load(dir)
@@ -313,6 +335,8 @@ export class DesignService {
       return {
         projectId: project.id,
         revision: project.revision,
+        ...workflowInfo(project),
+        timingMs: { import: Math.round(performance.now() - started) },
         assets: reports.map((report) => ({ ...this.assetSummary(report.asset), deduplicated: report.deduplicated, integrity: report.integrity })),
         note: 'Files were copied byte-for-byte into the project (no re-encoding). Image bytes are not returned.',
       }
@@ -325,7 +349,9 @@ export class DesignService {
 
   listLayoutStyles() {
     return {
-      styles: Object.entries(LAYOUT_STYLES).map(([id, info]) => ({ id, ...info })),
+      styles: (Object.keys(LAYOUT_STYLES) as LayoutStyle[]).map((id) => ({ id, ...LAYOUT_STYLES[id], ...LAYOUT_LABELS[id], ...thumbnailInfo('layout', id) })),
+      compositions: this.listArtDirections({ detail: 'summary' }).compositions,
+      studioRecommendation: { offer: true, launch: 'on_request' },
       frames: {
         none: 'Screenshot only (optional shadow/corner radius).',
         thin: 'Hairline bezel around the screen.',
@@ -372,6 +398,7 @@ export class DesignService {
   async generateCandidates(input: {
     project: string
     pageId?: string
+    basisPageId?: string
     width?: number
     height?: number
     assetIds?: string[]
@@ -381,56 +408,80 @@ export class DesignService {
     rationales?: string[]
     createdBy?: 'ai' | 'user' | 'studio'
     expectedRevision?: number
-  }) {
+  }, basis?: PageT) {
+    const started = performance.now()
     const { dir, project } = await this.load(input.project)
+    this.assertRevision(project, input.expectedRevision)
     const source = input.pageId ? this.pagesOf(project, [input.pageId])[0] : undefined
-    const width = input.width ?? source?.width
-    const height = input.height ?? source?.height
+    const candidate = basis ?? (input.basisPageId ? this.pagesOf(project, [input.basisPageId])[0] : activeCandidates(project).find((page) => page.preview?.candidate?.sourcePageId === source?.id))
+    const width = input.width ?? candidate?.width ?? source?.width
+    const height = input.height ?? candidate?.height ?? source?.height
     if (!width || !height) throw new DesignError('INVALID_INPUT', 'Give pageId (its canvas, screenshots and copy are reused) or width + height.')
-    const shots = screenshotsFor(project, source, input.assetIds)
+    const shots = screenshotsFor(project, candidate ?? source, input.assetIds ?? candidate?.preview?.candidate?.assetIds)
     const styles = project.visualSystem?.styles ?? []
+    const keepAllScreens = isInteractive(project)
+    const count = Math.max(2, Math.min(input.count ?? 3, 4))
+    const previous = candidate?.preview?.candidate?.round
+    const avoid = previous && keepAllScreens
+      ? this.candidatesOf(project).filter(({ meta }) => meta.round === previous).map(({ meta }) => meta.combo.artDirection)
+      : []
+    const automatic = () => {
+      const fresh = autoCombos(count, styles, shots.length, avoid, keepAllScreens)
+      if (fresh.length === count) return fresh
+      return [...fresh, ...autoCombos(count, styles, shots.length, [], keepAllScreens).filter((option) => fresh.every((value) => option.artDirection !== value.artDirection))].slice(0, count)
+    }
     const combos: ArtCombo[] = input.combos && input.combos.length > 0
       ? input.combos.map((combo) => completeCombo(combo, styles, shots.length))
-      : autoCombos(Math.max(2, Math.min(input.count ?? 3, 4)), styles, shots.length)
+      : automatic()
     if (combos.length > 6) throw new DesignError('INVALID_INPUT', 'At most 6 candidates per round.')
     const notes = assertDistinct(combos)
+    const analysisStarted = performance.now()
     const colors = await productColors(await readVerifiedAsset(dir, shots[0]!))
+    const analysisMs = Math.round(performance.now() - analysisStarted)
     if (colors.placeholderAccent) notes.push('The screenshots have no saturated color; a neutral blue accent is used. Give brand colors (set_visual_system palette.accent) for a better match.')
-    const text: ComposeText = { ...textFromPage(source), ...(input.text ?? {}) }
-    const pageChoice = source?.screenDisplay
+    const text: ComposeText = { ...(candidate?.preview?.candidate?.copy ?? textFromPage(candidate ?? source)), ...(input.text ?? {}) }
+    const pageChoice = candidate?.screenDisplay ?? source?.screenDisplay
     const display: ScreenDisplay = pageChoice?.mode ?? project.visualSystem?.screenDisplayPreference?.mode ?? 'preserve'
     const round = newId('rd')
     const createdAt = new Date().toISOString()
     const operations: Record<string, unknown>[] = []
-    const summaries: Record<string, unknown>[] = []
+    const summaries: { pageId: string; label: string; combo: ArtCombo; rationale: string; notes: string[]; degraded: string[]; design: ReturnType<typeof describeComposition> }[] = []
+    const fonts = fontsFor(Object.values(text).flat().join(' '))
+    const items = shots.map((asset) => ({ assetId: asset.id, aspect: asset.width / Math.max(1, asset.height), protected: asset.protection.enabled, grants: Object.keys(asset.protection.grants) as never }))
     combos.forEach((combo, index) => {
       const palette = derivePalette(colors, combo.artDirection, combo.visualStyles, project.visualSystem)
       const result = compose({
-        width, height, text, combo, palette, fonts: fontsFor(Object.values(text).flat().join(' ')), display,
-        items: shots.map((asset) => ({ assetId: asset.id, aspect: asset.width / Math.max(1, asset.height), protected: asset.protection.enabled, grants: Object.keys(asset.protection.grants) as never })),
-        seed: seedOf(`${round}:${index}`),
+        width, height, text, combo, palette, fonts, display, items, keepAllScreens,
+        seed: seedOf(keepAllScreens ? `${project.id}:${combo.artDirection}:${combo.composition}` : `${round}:${index}`),
       })
       const pageId = newId('pg')
       const label = `${LETTERS[index]} · ${ART_DIRECTIONS[combo.artDirection].name}`
-      const rationale = input.rationales?.[index]
+      const rationale = input.rationales?.[index] ?? ART_DIRECTIONS[combo.artDirection].idea
       operations.push({
         op: 'add_page',
         page: {
           id: pageId, name: `Candidate ${LETTERS[index]} — ${ART_DIRECTIONS[combo.artDirection].name}`, width, height, background: result.background,
-          preview: { direction: combo.artDirection, label, candidate: { round, combo, status: 'proposed', createdBy: input.createdBy ?? 'ai', createdAt, ...(source ? { sourcePageId: source.id } : {}), ...(rationale ? { rationale } : {}), ...(result.degraded.length > 0 ? { degraded: result.degraded } : {}) } },
+          preview: { direction: combo.artDirection, label, candidate: { round, combo, status: 'proposed', createdBy: input.createdBy ?? 'ai', createdAt, copy: text, assetIds: shots.map((asset) => asset.id), ...(source && !source.preview ? { sourcePageId: source.id } : {}), rationale, ...(result.degraded.length > 0 ? { degraded: result.degraded } : {}) } },
         },
       })
       if (pageChoice) operations.push({ op: 'set_screen_display', scope: 'page', pageId, mode: pageChoice.mode, source: pageChoice.source, ...(pageChoice.reason ? { reason: pageChoice.reason } : {}) })
       operations.push(...result.layers.map((layer) => ({ op: 'add_layer', pageId, layer })))
-      summaries.push({ pageId, label, combo, notes: result.notes, degraded: result.degraded })
+      summaries.push({ pageId, label, combo, rationale, notes: result.notes, degraded: result.degraded, design: describeComposition(result, combo, width, height) })
     })
-    const applied = await this.applyOperations({ project: dir, operations, ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}) })
+    const differences = compareCompositions(summaries)
+    if (differences.some((pair) => !pair.distinct)) notes.push('Some pairs are visually close. See differences for actual title and screenshot placement, treatment and styling. Vary the composition for a clearer comparison.')
+    const { ok: _ok, revision, results: _results, changedPages: _pages, hint: _hint, ...workflow } = await this.commitOperations({ project: dir, operations, expectedRevision: project.revision, actor: input.createdBy === 'studio' ? 'user' : 'ai', summary: 'Generated design options' }, (updated) => {
+      if (isInteractive(updated)) updated.workflow = { mode: updated.workflow!.mode, round }
+    })
     return {
       projectId: project.id,
-      revision: applied.revision,
+      revision,
       round,
       candidates: summaries,
+      differences,
       notes,
+      ...workflow,
+      timingMs: { assetAnalysis: analysisMs, candidates: Math.round(performance.now() - started) },
       next: 'render_preview {pageIds:[…candidate ids], comparisonSheet:true} (or open_studio) so the user can compare; then manage_candidates {action:"select"} with their choice, or generate a mix (combos with the composition of one and the artDirection of another, or secondaryArtDirection). Candidates are preview pages: export skips them until selected and promoted.',
     }
   }
@@ -510,11 +561,12 @@ export class DesignService {
     round?: string
     note?: string
     by?: 'user' | 'ai'
+    delegatedByUser?: string
     replaceSource?: boolean
     status?: 'proposed' | 'rejected' | 'selected'
-    mix?: { from: string[]; composition?: string; artDirection?: string; presentation?: string; secondaryArtDirection?: string }
+    mix?: { from: string[]; composition?: string; artDirection?: string; presentation?: string; secondaryArtDirection?: string; visualStyles?: string | ArtCombo['visualStyles'] }
     expectedRevision?: number
-  }) {
+  }, channel: 'chat' | 'studio' = 'chat') {
     const dir = this.resolveProjectDir(input.project)
     const { project } = await this.load(dir)
     const all = this.candidatesOf(project)
@@ -525,7 +577,10 @@ export class DesignService {
     }
     const by = input.by ?? 'ai'
     const actor: Actor = by === 'user' ? 'user' : 'ai'
-    const rev = input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}
+    this.assertRevision(project, input.expectedRevision)
+    const rev = { expectedRevision: project.revision }
+    const decision = project.workflow?.decision
+    const interactive = isInteractive(project)
     const withMeta = (pageId: string, preview: NonNullable<PageT['preview']>, meta: Partial<CandidateMeta>) => ({ op: 'update_page', pageId, preview: { ...preview, candidate: { ...preview.candidate!, ...meta } } })
     switch (input.action) {
       case 'list': {
@@ -535,40 +590,67 @@ export class DesignService {
           list.push({ pageId: page.id, label: page.preview?.label, status: meta.status, combo: meta.combo, rationale: meta.rationale, degraded: meta.degraded, sourcePageId: meta.sourcePageId, createdBy: meta.createdBy, createdAt: meta.createdAt })
           rounds.set(meta.round, list)
         }
-        return { projectId: project.id, revision: project.revision, rounds: [...rounds.entries()].map(([round, candidates]) => ({ round, candidates })), art: project.visualSystem?.art ?? null }
+        return { projectId: project.id, revision: project.revision, rounds: [...rounds.entries()].map(([round, candidates]) => ({ round, candidates })), art: project.visualSystem?.art ?? null, ...workflowInfo(project) }
       }
       case 'select': {
         const chosen = find(input.pageId)
+        const selection = input.note?.trim().slice(0, 600)
+        const delegation = by === 'ai' ? input.delegatedByUser?.trim().slice(0, 600) : undefined
+        if (interactive && chosen.meta.status === 'rejected') throw new DesignError('INVALID_INPUT', 'Choose an active candidate.')
+        if (interactive && by === 'user' && !selection && channel === 'chat') throw new DesignError('AUTHORIZATION_REQUIRED', 'Record the user’s actual words when recording a selection in chat.')
+        const label = chosen.page.preview?.label ?? chosen.page.id
+        const confirm = by === 'user' || Boolean(delegation)
+        const note = delegation ?? selection ?? `Chose ${label} in Studio`
+        if (interactive && !confirm) return { ok: true, revision: project.revision, proposed: chosen.page.id, ...workflowInfo(project), next: 'Ask the user to choose, or wait for explicit delegation.' }
         const operations: Record<string, unknown>[] = all.filter((item) => item.meta.round === chosen.meta.round).map((item) =>
           withMeta(item.page.id, item.page.preview!, { status: item.page.id === chosen.page.id ? 'selected' : item.meta.status === 'selected' ? 'proposed' : item.meta.status }))
         const combo = chosen.meta.combo
         const art = { artDirection: combo.artDirection, composition: combo.composition, presentation: combo.presentation, ...(combo.secondaryArtDirection ? { secondaryArtDirection: combo.secondaryArtDirection } : {}), ...(input.note ? { notes: input.note.slice(0, 600) } : {}) }
         operations.push(project.visualSystem
-          ? { op: 'set_visual_system', patch: { art, ...(combo.visualStyles.length > 0 ? { styles: combo.visualStyles } : {}), ...(by === 'user' ? { status: 'confirmed', confirmation: (input.note ?? `Chose ${chosen.page.preview?.label ?? chosen.page.id} in Studio`).slice(0, 500) } : {}) } }
-          : { op: 'set_visual_system', visualSystem: { direction: 'auto', styles: combo.visualStyles, status: by === 'user' ? 'confirmed' : 'proposed', ...(by === 'user' ? { confirmation: (input.note ?? 'Chosen in Studio').slice(0, 500) } : {}), art } })
-        const applied = await this.applyOperations({ project: dir, operations, actor, summary: `Selected candidate ${chosen.page.preview?.label ?? chosen.page.id}`, ...rev })
-        await this.addFeedback({ project: dir, author: by, kind: 'select', text: input.note ?? `Selected ${chosen.page.preview?.label ?? chosen.page.id}`, pageId: chosen.page.id, round: chosen.meta.round, status: by === 'ai' ? 'resolved' : 'open' })
-        return { ok: true, revision: applied.revision, selected: chosen.page.id, art, next: 'Promote it (manage_candidates promote, replaceSource true to take the source page\'s place) and build the other pages with compose_series; the combination is saved in visualSystem.art.' }
+          ? { op: 'set_visual_system', patch: { art, ...(combo.visualStyles.length > 0 ? { styles: combo.visualStyles } : {}), ...(confirm ? { status: 'confirmed', confirmation: note.slice(0, 500) } : {}) } }
+          : { op: 'set_visual_system', visualSystem: { direction: 'auto', styles: combo.visualStyles, status: confirm ? 'confirmed' : 'proposed', ...(confirm ? { confirmation: note.slice(0, 500) } : {}), art } })
+        const applied = await this.commitOperations({ project: dir, operations, actor, summary: `Selected candidate ${label}`, ...rev }, (updated) => {
+          if (interactive && confirm) {
+            updated.workflow!.round = chosen.meta.round
+            updated.workflow!.decision = {
+              pageId: chosen.page.id, round: chosen.meta.round, revision: updated.revision, label, combo,
+              source: delegation ? 'delegated' : channel === 'studio' ? 'studio' : 'user', note,
+            }
+          }
+        })
+        await this.addFeedback({ project: dir, author: by, kind: 'select', text: confirm ? note : selection ?? `Suggested ${label}`, pageId: chosen.page.id, round: chosen.meta.round, designRevision: applied.revision, status: by === 'ai' ? 'resolved' : 'open' })
+        return { ...applied, selected: chosen.page.id, art, next: interactive && !confirm ? 'Ask the user to choose, or wait for explicit delegation.' : 'Promote this candidate, then refine and validate it. Use compose_series for remaining pages.' }
       }
       case 'reject': {
         const item = find(input.pageId)
-        const applied = await this.applyOperations({ project: dir, operations: [withMeta(item.page.id, item.page.preview!, { status: 'rejected' })], actor, summary: `Rejected candidate ${item.page.preview?.label ?? item.page.id}`, ...rev })
+        if (interactive && decision?.pageId === item.page.id) throw new DesignError('DESIGN_ALREADY_CONFIRMED', 'Start a new round to change a confirmed direction.')
+        const applied = await this.commitOperations({ project: dir, operations: [withMeta(item.page.id, item.page.preview!, { status: 'rejected' })], actor, summary: `Rejected candidate ${item.page.preview?.label ?? item.page.id}`, ...rev }, (updated) => {
+          if (updated.workflow) delete updated.workflow.previewRevision
+        })
         if (by === 'user') await this.addFeedback({ project: dir, author: 'user', kind: 'reject', text: input.note ?? `Rejected ${item.page.preview?.label ?? item.page.id}`, pageId: item.page.id, round: item.meta.round })
         return { ok: true, revision: applied.revision }
       }
       case 'promote': {
+        if (interactive && decision?.promoted && decision.pageId === input.pageId && project.pages.some((page) => page.id === input.pageId && !page.preview)) {
+          return { ok: true, revision: project.revision, pageId: decision.pageId, ...workflowInfo(project) }
+        }
         const item = find(input.pageId)
+        if (interactive && decision?.pageId !== item.page.id) throw new DesignError('DESIGN_DECISION_REQUIRED', 'Promote the candidate the user confirmed or explicitly delegated.', workflowInfo(project))
         const source = item.meta.sourcePageId ? project.pages.find((page) => page.id === item.meta.sourcePageId) : undefined
-        const operations: Record<string, unknown>[] = [{ op: 'update_page', pageId: item.page.id, preview: null, name: source && input.replaceSource ? source.name : item.page.name.replace(/^Candidate [A-Z] — /, '') }]
-        if (source && input.replaceSource) {
+        const replace = input.replaceSource ?? interactive
+        const operations: Record<string, unknown>[] = [{ op: 'update_page', pageId: item.page.id, preview: null, name: source && replace ? source.name : item.page.name.replace(/^Candidate [A-Z] — /, '') }]
+        if (source && replace) {
           operations.push({ op: 'move_page', pageId: item.page.id, index: project.pages.indexOf(source) }, { op: 'remove_page', pageId: source.id })
         }
-        const applied = await this.applyOperations({ project: dir, operations, actor, summary: `Promoted candidate ${item.page.preview?.label ?? item.page.id}${source && input.replaceSource ? ` in place of ${source.name}` : ''}`, ...rev })
-        return { ok: true, revision: applied.revision, pageId: item.page.id, ...(source && input.replaceSource ? { replaced: source.id } : {}) }
+        const applied = await this.commitOperations({ project: dir, operations, actor, summary: `Promoted candidate ${item.page.preview?.label ?? item.page.id}`, ...rev }, (updated) => {
+          if (interactive) updated.workflow!.decision!.promoted = true
+        })
+        return { ...applied, pageId: item.page.id, ...(source && replace ? { replaced: source.id } : {}) }
       }
       case 'remove': {
         const targets = all.filter((item) => (!input.round || item.meta.round === input.round) && (!input.status || item.meta.status === input.status) && (!input.pageId || item.page.id === input.pageId))
         if (targets.length === 0) return { ok: true, removed: [] }
+        if (interactive && targets.some((item) => item.page.id === decision?.pageId)) throw new DesignError('DESIGN_ALREADY_CONFIRMED', 'Start a new round before removing a confirmed direction.')
         const applied = await this.applyOperations({ project: dir, operations: targets.map((item) => ({ op: 'remove_page', pageId: item.page.id })), actor, summary: `Removed ${targets.length} candidate page(s)`, ...rev })
         return { ok: true, revision: applied.revision, removed: targets.map((item) => item.page.id) }
       }
@@ -586,11 +668,11 @@ export class DesignService {
           artDirection: pick('artDirection', input.mix?.artDirection),
           presentation: pick('presentation', input.mix?.presentation),
           ...(secondary ? { secondaryArtDirection: (from.find((item) => item.page.id === secondary)?.meta.combo.artDirection ?? secondary) as never } : {}),
-          visualStyles: from[0]!.meta.combo.visualStyles,
+          visualStyles: typeof input.mix?.visualStyles === 'string' ? find(input.mix.visualStyles).meta.combo.visualStyles : input.mix?.visualStyles ?? from[0]!.meta.combo.visualStyles,
         }
         const base = from[0]!
         const sourcePage = base.meta.sourcePageId && project.pages.some((page) => page.id === base.meta.sourcePageId) ? base.meta.sourcePageId : base.page.id
-        const result = await this.generateCandidates({ project: dir, pageId: sourcePage, combos: [combo as ComboInput], createdBy: by === 'user' ? 'studio' : 'ai', ...(input.note ? { rationales: [input.note] } : {}), ...rev })
+        const result = await this.generateCandidates({ project: dir, pageId: sourcePage, combos: [combo as ComboInput], createdBy: channel === 'studio' ? 'studio' : 'ai', ...(input.note ? { rationales: [input.note] } : {}), ...rev }, base.page)
         if (by === 'user') await this.addFeedback({ project: dir, author: 'user', kind: 'mix', text: input.note ?? `Mixed ${from.map((item) => item.page.preview?.label ?? item.page.id).join(' + ')}`, candidateIds: from.map((item) => item.page.id), payload: { combo }, status: 'open' })
         return result
       }
@@ -659,13 +741,13 @@ export class DesignService {
     return { dir, project: await readSnapshot(dir, input.revision) }
   }
 
-  async addFeedback(input: { project: string; author: 'user' | 'ai'; kind: FeedbackItem['kind']; text: string; pageId?: string; round?: string; candidateIds?: string[]; payload?: Record<string, unknown>; status?: FeedbackItem['status'] }) {
+  async addFeedback(input: { project: string; author: 'user' | 'ai'; kind: FeedbackItem['kind']; text: string; pageId?: string; round?: string; candidateIds?: string[]; payload?: Record<string, unknown>; status?: FeedbackItem['status']; designRevision?: number }) {
     const dir = this.resolveProjectDir(input.project)
     return this.withLock(dir, async () => {
       const { project } = await this.load(dir)
       const state = await readCollab(dir)
       const { project: _p, ...fields } = input
-      const item = newFeedback({ ...fields, designRevision: project.revision })
+      const item = newFeedback({ ...fields, designRevision: input.designRevision ?? project.revision })
       state.feedback.push(item)
       await writeCollab(dir, state)
       return { item, collabRevision: state.revision }
@@ -706,6 +788,7 @@ export class DesignService {
       items,
       selectedCandidates: selected,
       art: project.visualSystem?.art ?? null,
+      ...workflowInfo(project),
       howTo: 'Act on each open item (they reference pages, candidates and the design revision they were written against), then resolve_studio_feedback with a short note for each. A "continue" item means the user handed off and expects you to proceed. Pass since=collabRevision (and waitSeconds) to wait for the next change.',
     }
   }
@@ -809,13 +892,33 @@ export class DesignService {
   // ---------------------------------------------------------------------------
 
   async applyOperations(input: { project: string; operations: unknown[]; expectedRevision?: number; actor?: Actor; summary?: string }) {
+    return this.commitOperations(input)
+  }
+
+  private assertRevision(project: Project, expectedRevision?: number) {
+    if (expectedRevision !== undefined && expectedRevision !== project.revision) {
+      throw new DesignError('REVISION_CONFLICT', `Project is at revision ${project.revision}, expected ${expectedRevision}. Re-read the project and apply your change again.`, { currentRevision: project.revision })
+    }
+  }
+
+  private async commitOperations(
+    input: { project: string; operations: unknown[]; expectedRevision?: number; actor?: Actor; summary?: string },
+    updateWorkflow?: (project: Project) => void,
+  ) {
     const dir = this.resolveProjectDir(input.project)
     return this.withLock(dir, async () => {
       const { project } = await this.load(dir)
-      if (input.expectedRevision !== undefined && input.expectedRevision !== project.revision) {
-        throw new DesignError('REVISION_CONFLICT', `Project is at revision ${project.revision}, expected ${input.expectedRevision}. Someone else (the user in Studio, or the assistant) saved a change; re-read it with inspect_design and apply your change again.`, { currentRevision: project.revision })
+      this.assertRevision(project, input.expectedRevision)
+      if (isInteractive(project) && !updateWorkflow) {
+        const candidates = new Set(this.candidatesOf(project).map(({ page }) => page.id))
+        const promotion = input.operations.some((raw) => {
+          const op = raw as { op?: string; pageId?: string; preview?: unknown } | null
+          return op && (op.op === 'update_page' || op.op === 'duplicate_page') && op.preview !== undefined && candidates.has(op.pageId ?? '')
+        })
+        if (promotion) throw new DesignError('CANDIDATE_PREVIEW_ONLY', 'Use manage_candidates to change candidate status or promote the confirmed option.')
       }
       const result = applyOperations(project, input.operations, this.config.limits)
+      updateWorkflow?.(result.project)
       await saveProject(dir, result.project)
       await recordRevision(dir, project, result.project, { actor: input.actor ?? 'ai', summary: input.summary ?? result.results.map((item) => item.summary).slice(0, 4).join(' ') + (result.results.length > 4 ? ` (+${result.results.length - 4} more)` : '') })
       const lookup = assetLookup(result.project)
@@ -823,6 +926,7 @@ export class DesignService {
       return {
         ok: true,
         revision: result.project.revision,
+        ...workflowInfo(result.project),
         results: result.results,
         changedPages: changed.map((page) => ({
           ...this.pageSummary(result.project, page),
@@ -949,15 +1053,15 @@ export class DesignService {
         ...(measureError ? { measureError } : {}),
       })
     }
-    if (wanted) return { projectId: project.id, revision: project.revision, pages: out }
     return {
       projectId: project.id,
       revision: project.revision,
-      brand: project.brand,
-      visualSystem: project.visualSystem,
-      assets: project.assets.map((asset) => this.assetSummary(asset)),
+      ...workflowInfo(stored),
       pages: out,
-      screenDisplayPrecedence: SCREEN_DISPLAY_GUIDE.precedence,
+      ...(!wanted ? {
+        brand: project.brand, visualSystem: project.visualSystem,
+        assets: project.assets.map((asset) => this.assetSummary(asset)), screenDisplayPrecedence: SCREEN_DISPLAY_GUIDE.precedence,
+      } : {}),
     }
   }
 
@@ -965,10 +1069,13 @@ export class DesignService {
   // 8. render_preview
   // ---------------------------------------------------------------------------
 
-  async renderPreview(input: { project: string; pageIds?: string[]; mode?: 'full' | 'layout'; returnImage?: 'none' | 'layout' | 'full'; userConsent?: string; comparisonSheet?: boolean }) {
+  async renderPreview(input: { project: string; pageIds?: string[]; mode?: 'full' | 'layout'; returnImage?: 'none' | 'layout' | 'full'; userConsent?: string; comparisonSheet?: boolean; maxSide?: number }) {
+    const started = performance.now()
     const { dir, project: stored } = await this.load(input.project)
     const project = effectiveProject(stored)
-    const pages = this.pagesOf(project, input.pageIds)
+    const active = activeCandidates(project)
+    const choose = isInteractive(project) && !project.workflow?.decision && active.length > 0
+    const pages = this.pagesOf(project, input.pageIds?.length ? input.pageIds : choose ? active.map((page) => page.id) : undefined)
     if (pages.length > this.config.limits.maxPagesPerExport) throw new DesignError('TOO_MANY_PAGES', `At most ${this.config.limits.maxPagesPerExport} pages per call.`)
     const returnImage = input.returnImage ?? 'none'
     if (returnImage === 'full') {
@@ -978,17 +1085,72 @@ export class DesignService {
       }
     }
     const mode = input.mode ?? 'full'
+    const sheet = (input.comparisonSheet ?? choose) && pages.length >= 2
+    const verified = new Map<string, Promise<Buffer>>()
+    type PreviewJob = { page: PageT; mode: 'full' | 'layout'; maxSide?: number; key: string }
+    const job = (page: PageT, htmlMode: PreviewJob['mode']): PreviewJob => {
+      const side = input.maxSide ?? (isInteractive(stored) && page.preview?.candidate ? this.config.limits.candidatePreviewMaxSide ?? 960 : undefined)
+      const maxSide = side === undefined ? undefined : Math.min(2048, Math.max(64, Math.round(side)))
+      return { page, mode: htmlMode, ...(maxSide === undefined ? {} : { maxSide }), key: JSON.stringify([dir, project.revision, page.id, htmlMode, maxSide]) }
+    }
+    const fullJobs = pages.map((page) => job(page, mode))
+    const layoutJobs = returnImage === 'layout' && mode !== 'layout' ? pages.map((page) => job(page, 'layout')) : []
+    const jobs = [...fullJobs, ...layoutJobs]
+    const rendered = new Map<string, PromiseSettledResult<RenderOutput>>()
+    const pending: PreviewJob[] = []
+    let cacheHits = 0
+    let renderMs = 0
+    for (const item of jobs) {
+      const hit = this.candidateRenders.get(item.key)
+      if (!hit) { pending.push(item); continue }
+      try {
+        const ids = referencedAssetIds(project, [item.page])
+        await Promise.all(project.assets.filter((asset) => ids.has(asset.id)).map((asset) => verifiedAsset(verified, dir, asset)))
+        rendered.set(item.key, { status: 'fulfilled', value: hit })
+        cacheHits += 1
+      } catch (reason) {
+        rendered.set(item.key, { status: 'rejected', reason })
+        this.candidateRenders.delete(item.key)
+      }
+    }
+    if (pending.length) {
+      const requests = pending.map(({ page, mode: htmlMode, maxSide }): RenderRequest => ({
+        projectDir: dir, project, page, html: { mode: htmlMode }, screenshot: true, measure: true, checkFonts: true,
+        ...(maxSide === undefined ? {} : { maxSide }),
+      }))
+      const outputs = await this.renderer.renderBatch(requests, verified)
+      pending.forEach((item, i) => {
+        const output = outputs[i]!
+        rendered.set(item.key, output)
+        if (output.status === 'fulfilled') renderMs += output.value.durationMs
+        if (item.page.preview?.candidate && item.maxSide !== undefined && output.status === 'fulfilled') {
+          this.candidateRenders.set(item.key, output.value)
+          if (this.candidateRenders.size > 16) this.candidateRenders.delete(this.candidateRenders.keys().next().value!)
+        }
+      })
+    }
     const results = []
     const images: { data: string; mimeType: string; pageId: string; kind: 'layout' | 'full' }[] = []
-    const sheet = Boolean(input.comparisonSheet) && pages.length >= 2
     const saved: SheetItem[] = []
-    const returned: SheetItem[] = []
-    for (const page of pages) {
-      const render = await this.measure(dir, project, page, mode, true)
-      const file = path.join(dir, 'previews', `${safeName(page.name)}-${page.id}-r${project.revision}${mode === 'layout' ? '-layout' : ''}.png`)
+    const savedIds = new Set<string>()
+    const returned: (SheetItem & { pageId: string })[] = []
+    const previewFailures: { pageId: string; mode: string; code: string; message: string }[] = []
+    const failure = (reason: unknown, pageId: string, failedMode: string) => previewFailures.push({
+      pageId, mode: failedMode, code: reason instanceof DesignError ? reason.code : 'RENDER_FAILED', message: (reason as Error).message,
+    })
+    for (const [index, { page, key, maxSide }] of fullJobs.entries()) {
+      const output = rendered.get(key)!
+      if (output.status === 'rejected') {
+        if (!page.preview?.candidate) throw output.reason
+        failure(output.reason, page.id, mode)
+        continue
+      }
+      const render = output.value
+      const file = path.join(dir, 'previews', `${safeName(page.name)}-${page.id}-r${project.revision}${maxSide ? `-s${maxSide}` : ''}${mode === 'layout' ? '-layout' : ''}.png`)
       await fs.mkdir(path.dirname(file), { recursive: true })
       await fs.writeFile(file, render.png!)
       saved.push({ label: sheetLabel(page), png: render.png! })
+      savedIds.add(page.id)
       const issues = validatePage(project, page, { render })
       results.push({
         pageId: page.id,
@@ -996,44 +1158,50 @@ export class DesignService {
         mode,
         width: render.width,
         height: render.height,
+        canvasWidth: page.width,
+        canvasHeight: page.height,
         renderMs: render.durationMs,
         layers: this.describeLayers(project, page, render),
         fonts: render.fonts,
         summary: summarizeIssues(issues),
         issues,
-        screenPresentation: presentationReport(stored, stored.pages.find((p) => p.id === page.id)!, { issues }),
+        screenPresentation: presentationReport(stored, stored.pages.find((p) => p.id === page.id)!, { issues, previewScale: Math.max(render.width, render.height) / Math.max(page.width, page.height) }),
       })
       if (returnImage !== 'none') {
-        let png = render.png!
-        if (returnImage === 'layout' && mode !== 'layout') {
-          png = (await this.measure(dir, project, page, 'layout', true)).png!
-        }
-        if (sheet) {
-          returned.push({ label: sheetLabel(page), png })
-        } else {
-          const max = this.config.limits.previewMaxSide
-          const scaled = await sharp(png).resize({ width: max, height: max, fit: 'inside', withoutEnlargement: true }).png().toBuffer()
-          images.push({ data: scaled.toString('base64'), mimeType: 'image/png', pageId: page.id, kind: returnImage })
-        }
+        const alternate = layoutJobs[index]
+        const client = alternate ? rendered.get(alternate.key)! : output
+        if (client.status === 'rejected') failure(client.reason, page.id, 'layout')
+        else returned.push({ label: sheetLabel(page), png: client.value.png!, pageId: page.id })
       }
     }
     let comparison: { file: string; width: number; height: number; pages: string[] } | undefined
+    let comparisonFailure: string | undefined
+    let clientSheet: Buffer | undefined
     if (sheet) {
-      const built = await comparisonSheet(saved)
-      const file = path.join(dir, 'previews', `compare-${safeName(pages.map((page) => page.preview?.direction ?? page.id).join('-'))}-r${project.revision}${mode === 'layout' ? '-layout' : ''}.png`)
-      await fs.writeFile(file, built.png)
-      comparison = { file, width: built.width, height: built.height, pages: pages.map((page) => page.id) }
-      if (returnImage !== 'none') {
-        const max = this.config.limits.previewMaxSide
-        const forClient = returnImage === mode ? built.png : (await comparisonSheet(returned)).png
-        const scaled = await sharp(forClient).resize({ width: max, height: max, fit: 'inside', withoutEnlargement: true }).png().toBuffer()
-        images.push({ data: scaled.toString('base64'), mimeType: 'image/png', pageId: 'comparison', kind: returnImage })
+      try {
+        if (saved.length < 2) throw new Error('At least two previews must render to build a comparison.')
+        const built = await comparisonSheet(saved)
+        const file = path.join(dir, 'previews', `compare-${seedOf(fullJobs.map(({ key }) => key).join('|')).toString(36)}-r${project.revision}${mode === 'layout' ? '-layout' : ''}.png`)
+        await fs.writeFile(file, built.png)
+        comparison = { file, width: built.width, height: built.height, pages: results.map((item) => item.pageId) }
+        if (returnImage !== 'none' && returned.length >= 2) clientSheet = layoutJobs.length ? (await comparisonSheet(returned)).png : built.png
+      } catch (error) {
+        comparisonFailure = `${(error as Error).message} Use the individual previews, retry render_preview, or continue in chat.`
       }
     }
-    if (returnImage === 'full') {
+    if (returnImage !== 'none') {
+      for (const item of clientSheet ? [{ pageId: 'comparison', png: clientSheet }] : returned) {
+        const max = this.config.limits.previewMaxSide
+        const scaled = await sharp(item.png).resize({ width: max, height: max, fit: 'inside', withoutEnlargement: true }).png().toBuffer()
+        images.push({ data: scaled.toString('base64'), mimeType: 'image/png', pageId: item.pageId, kind: returnImage })
+      }
+    }
+    const ready = choose && active.every((page) => savedIds.has(page.id)) && mode === 'full'
+    if (ready || returnImage === 'full') {
       await this.withLock(dir, async () => {
         const fresh = (await this.load(dir)).project
-        fresh.audit.push({ at: new Date().toISOString(), action: 'full_preview_returned', detail: `pages ${pages.map((p) => p.id).join(', ')}; consent: ${input.userConsent!.slice(0, 300)}` })
+        if (ready && fresh.revision === project.revision && fresh.workflow) fresh.workflow.previewRevision = fresh.revision
+        if (returnImage === 'full') fresh.audit.push({ at: new Date().toISOString(), action: 'full_preview_returned', detail: `pages ${pages.map((p) => p.id).join(', ')}; consent: ${input.userConsent!.slice(0, 300)}` })
         await saveProject(dir, fresh)
       })
     }
@@ -1042,6 +1210,10 @@ export class DesignService {
         projectId: project.id,
         revision: project.revision,
         previews: results,
+        ...workflowInfo(stored, ready),
+        timingMs: { preview: Math.round(performance.now() - started), render: renderMs, cacheHits },
+        ...(previewFailures.length ? { previewFailures } : {}),
+        ...(comparisonFailure ? { comparisonFailure } : {}),
         ...(comparison ? { comparisonSheet: comparison } : {}),
         imageTransfer: returnImage === 'none'
           ? 'No image content returned. Preview PNGs were written to the project previews/ folder on this machine.'
@@ -1087,9 +1259,17 @@ export class DesignService {
   async validateDesign(input: { project: string; pageIds?: string[]; pixelCheck?: boolean }) {
     const { dir, project: stored } = await this.load(input.project)
     const project = effectiveProject(stored)
-    const pages = this.pagesOf(project, input.pageIds)
-    const integrity = await checkAssetFiles(dir, project, referencedAssetIds(project, pages))
-    const issues: Issue[] = integrityIssues(integrity)
+    const requested = this.pagesOf(project, input.pageIds)
+    const pages = isInteractive(project) && !input.pageIds?.length ? requested.filter((page) => !page.preview) : requested
+    let workflowIssue: Issue | undefined
+    try {
+      checkWorkflowExport(stored, pages)
+    } catch (error) {
+      if (!(error instanceof DesignError)) throw error
+      workflowIssue = { severity: 'error', code: error.code, message: error.message }
+    }
+    const integrity = workflowIssue ? [] : await checkAssetFiles(dir, project, referencedAssetIds(project, pages))
+    const issues: Issue[] = workflowIssue ? [workflowIssue] : integrityIssues(integrity)
     const fidelity: Record<string, FidelityReport[]> = {}
     if (issues.length === 0) {
       for (const page of pages) {
@@ -1106,11 +1286,21 @@ export class DesignService {
     }
     if (pages.length === 0) issues.push({ severity: 'error', code: 'NO_PAGES', message: 'The project has no pages.' })
     const summary = summarizeIssues(issues)
+    if (stored.workflow && summary.errors === 0 && input.pixelCheck !== false && !input.pageIds?.length) {
+      await this.withLock(dir, async () => {
+        const { project: fresh } = await this.load(dir)
+        if (fresh.revision !== project.revision || !fresh.workflow) return
+        fresh.workflow.validatedRevision = fresh.revision
+        await saveProject(dir, fresh)
+        stored.workflow!.validatedRevision = fresh.revision
+      })
+    }
     const screenPresentation = Object.fromEntries(pages.map((page) => [page.id, presentationReport(stored, stored.pages.find((p) => p.id === page.id)!, { integrity, fidelity: fidelity[page.id] ?? [], issues: issues.filter((issue) => issue.pageId === page.id) })]))
     return {
       projectId: project.id,
       revision: project.revision,
       exportReady: summary.errors === 0,
+      ...workflowInfo(stored),
       summary,
       issues,
       assetIntegrity: integrity,
@@ -1133,6 +1323,7 @@ export class DesignService {
     verifyFidelity?: boolean
     zipName?: string
   }) {
+    const started = performance.now()
     const { dir, project: stored } = await this.load(input.project)
     const project = effectiveProject(stored)
     const explicit = Boolean(input.pageIds && input.pageIds.length > 0)
@@ -1140,6 +1331,7 @@ export class DesignService {
     // Direction previews are working material: exported only when named explicitly.
     const pages = explicit ? candidates : candidates.filter((page) => !page.preview)
     const skippedPreviews = explicit ? [] : candidates.filter((page) => page.preview).map((page) => page.id)
+    checkWorkflowExport(stored, pages)
     if (pages.length === 0) {
       throw new DesignError('NO_PAGES', skippedPreviews.length > 0
         ? `Nothing to export: every page is a direction preview (${skippedPreviews.join(', ')}). Promote the chosen one with update_page {preview:null}, or name it in pageIds.`
@@ -1149,7 +1341,7 @@ export class DesignService {
     const formats = new Set(input.formats ?? ['png'])
     const outDir = input.outputDir
       ? this.guard.resolve(input.outputDir, 'output')
-      : path.join(dir, 'exports', input.overwrite ? 'latest' : `${timestamp()}-r${project.revision}`)
+      : path.join(dir, 'exports', input.overwrite ? 'latest' : `${timestamp()}-r${project.revision}-${newId('out', 6).slice(4)}`)
 
     // Integrity gate: only the assets this export uses.
     const integrity = await checkAssetFiles(dir, project, referencedAssetIds(project, pages))
@@ -1188,65 +1380,72 @@ export class DesignService {
     const reportFile = path.join(outDir, EXPORT_REPORT)
     planned.push({ file: reportFile, data: Buffer.alloc(0) })
 
-    if (!input.overwrite) {
-      const conflicts: string[] = []
-      for (const item of planned) if (await exists(item.file)) conflicts.push(item.file)
-      if (projectCopy && await exists(projectCopy)) conflicts.push(projectCopy)
-      if (conflicts.length > 0) {
-        throw new DesignError('OUTPUT_EXISTS', `Refusing to overwrite existing files: ${conflicts.join(', ')}. Choose another outputDir, or pass overwrite: true if the user asked to replace them.`)
+    return this.withLock(dir, async () => {
+      const { project: fresh } = await this.load(dir)
+      this.assertRevision(fresh, project.revision)
+      if (!input.overwrite) {
+        const conflicts: string[] = []
+        for (const item of planned) if (await exists(item.file)) conflicts.push(item.file)
+        if (projectCopy && await exists(projectCopy)) conflicts.push(projectCopy)
+        if (conflicts.length > 0) {
+          throw new DesignError('OUTPUT_EXISTS', `Refusing to overwrite existing files: ${conflicts.join(', ')}. Choose another outputDir, or pass overwrite: true if the user asked to replace them.`)
+        }
       }
-    }
-    await fs.mkdir(outDir, { recursive: true })
-    const files: { path: string; format: string; bytes: number; width?: number; height?: number; pageId?: string }[] = []
-    for (const [index, item] of planned.entries()) {
-      if (item.file === reportFile) continue
-      await fs.writeFile(item.file, item.data)
-      if (item.file.endsWith('.png')) {
-        const meta = await sharp(item.data).metadata()
-        const page = rendered[index]!.page
-        if (meta.width !== page.width || meta.height !== page.height) throw new DesignError('EXPORT_SIZE_MISMATCH', `${item.file} is ${meta.width}×${meta.height}, expected ${page.width}×${page.height}.`)
-        files.push({ path: item.file, format: 'png', bytes: item.data.length, width: meta.width, height: meta.height, pageId: page.id })
-      } else {
-        files.push({ path: item.file, format: 'zip', bytes: item.data.length })
+      await fs.mkdir(outDir, { recursive: true })
+      const files: { path: string; format: string; bytes: number; width?: number; height?: number; pageId?: string }[] = []
+      for (const [index, item] of planned.entries()) {
+        if (item.file === reportFile) continue
+        await fs.writeFile(item.file, item.data)
+        if (item.file.endsWith('.png')) {
+          const meta = await sharp(item.data).metadata()
+          const page = rendered[index]!.page
+          if (meta.width !== page.width || meta.height !== page.height) throw new DesignError('EXPORT_SIZE_MISMATCH', `${item.file} is ${meta.width}×${meta.height}, expected ${page.width}×${page.height}.`)
+          files.push({ path: item.file, format: 'png', bytes: item.data.length, width: meta.width, height: meta.height, pageId: page.id })
+        } else {
+          files.push({ path: item.file, format: 'zip', bytes: item.data.length })
+        }
       }
-    }
-    if (projectCopy) {
-      await copyProject(dir, stored, projectCopy)
-      files.push({ path: projectCopy, format: 'project', bytes: 0 })
-    }
-    const report = {
-      generator: 'shotluma-design-mcp',
-      projectId: project.id,
-      projectName: project.name,
-      revision: project.revision,
-      exportedAt: new Date().toISOString(),
-      files: files.map((file) => ({ ...file, path: path.basename(file.path) })),
-      assetIntegrity: integrity,
-      screenPresentation,
-      warnings: rendered.flatMap((item) => item.issues.filter((issue) => issue.severity === 'warning')),
-    }
-    const reportData = Buffer.from(`${JSON.stringify(report, null, 2)}\n`)
-    await fs.writeFile(reportFile, reportData)
-    await this.withLock(dir, async () => {
-      const fresh = (await this.load(dir)).project
-      fresh.audit.push({ at: new Date().toISOString(), action: 'export', detail: `${files.length} file(s) to ${outDir} (revision ${project.revision})` })
-      await saveProject(dir, fresh)
-    })
-    return {
-      projectId: project.id,
-      revision: project.revision,
-      outputDir: outDir,
-      files,
-      ...(skippedPreviews.length > 0 ? { skippedPreviewPages: skippedPreviews } : {}),
-      checks: {
+      if (projectCopy) {
+        await copyProject(dir, stored, projectCopy)
+        files.push({ path: projectCopy, format: 'project', bytes: 0 })
+      }
+      const report = {
+        generator: 'shotluma-design-mcp',
+        projectId: project.id,
+        projectName: project.name,
+        revision: project.revision,
+        exportedAt: new Date().toISOString(),
+        files: files.map((file) => ({ ...file, path: path.basename(file.path) })),
         assetIntegrity: integrity,
-        fidelity: Object.fromEntries(rendered.map((item) => [item.page.id, item.fidelity])),
+        screenPresentation,
         warnings: rendered.flatMap((item) => item.issues.filter((issue) => issue.severity === 'warning')),
-      },
-      screenPresentation,
-      ...mismatchNotice(screenPresentation),
-      report: reportFile,
-    }
+        designDecisionSummary: workflowInfo(stored).designDecisionSummary,
+        timingMs: { export: Math.round(performance.now() - started) },
+      }
+      const reportData = Buffer.from(`${JSON.stringify(report, null, 2)}\n`)
+      await fs.writeFile(reportFile, reportData)
+      fresh.audit.push({ at: new Date().toISOString(), action: 'export', detail: `${files.length} file(s) to ${outDir} (revision ${project.revision})` })
+      if (fresh.workflow) fresh.workflow.exportedRevision = fresh.revision
+      await saveProject(dir, fresh)
+      return {
+        projectId: project.id,
+        revision: project.revision,
+        outputDir: outDir,
+        projectPath: dir,
+        ...workflowInfo(fresh),
+        timingMs: report.timingMs,
+        files,
+        ...(skippedPreviews.length > 0 ? { skippedPreviewPages: skippedPreviews } : {}),
+        checks: {
+          assetIntegrity: integrity,
+          fidelity: Object.fromEntries(rendered.map((item) => [item.page.id, item.fidelity])),
+          warnings: rendered.flatMap((item) => item.issues.filter((issue) => issue.severity === 'warning')),
+        },
+        screenPresentation,
+        ...mismatchNotice(screenPresentation),
+        report: reportFile,
+      }
+    })
   }
 }
 

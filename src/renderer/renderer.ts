@@ -67,6 +67,14 @@ export type RenderRequest = {
   screenshot: boolean
   measure: boolean
   checkFonts: boolean
+  /** Fit the raster inside this long edge while keeping measurements in canvas coordinates. */
+  maxSide?: number
+}
+
+type RenderBatch = {
+  context: BrowserContext
+  tab: import('playwright-core').Page
+  verified: Map<string, Promise<Buffer>>
 }
 
 const GENERIC = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math'])
@@ -103,6 +111,7 @@ export class Renderer {
   }
 
   async close(): Promise<void> {
+    await this.queue
     const browser = this.browser
     this.browser = null
     if (browser) await browser.close().catch(() => undefined)
@@ -110,61 +119,91 @@ export class Renderer {
 
   /** Serializes renders so memory use stays predictable. */
   renderPage(request: RenderRequest): Promise<RenderOutput> {
-    const run = this.queue.then(() => this.renderNow(request))
+    return this.renderBatch([request]).then(([result]) => {
+      if (!result || result.status === 'rejected') throw result?.reason ?? new Error('Missing render result')
+      return result.value
+    })
+  }
+
+  /** Reuse one isolated context, tab and verified asset read per batch. */
+  renderBatch(requests: RenderRequest[], verified = new Map<string, Promise<Buffer>>()): Promise<PromiseSettledResult<RenderOutput>[]> {
+    const run = this.queue.then(async () => {
+      let context: BrowserContext | undefined
+      try {
+        const browser = await this.getBrowser()
+        context = await browser.newContext({
+          viewport: { width: 800, height: 800 },
+          deviceScaleFactor: 1,
+          serviceWorkers: 'block',
+          acceptDownloads: false,
+          colorScheme: 'light',
+          reducedMotion: 'reduce',
+          locale: 'en-US',
+        })
+        context.setDefaultTimeout(this.config.limits.renderTimeoutMs)
+        const tab = await context.newPage()
+        const results: PromiseSettledResult<RenderOutput>[] = []
+        for (const request of requests) {
+          try {
+            results.push({ status: 'fulfilled', value: await this.renderNow(request, { context, tab, verified }) })
+          } catch (reason) {
+            results.push({ status: 'rejected', reason })
+          }
+        }
+        return results
+      } catch (reason) {
+        return requests.map(() => ({ status: 'rejected' as const, reason }))
+      } finally {
+        await context?.close().catch(() => undefined)
+      }
+    })
     this.queue = run.catch(() => undefined)
     return run
   }
 
-  private async renderNow(request: RenderRequest): Promise<RenderOutput> {
+  private async renderNow(request: RenderRequest, batch: RenderBatch): Promise<RenderOutput> {
     const started = Date.now()
     const { page, project, projectDir } = request
     const assets = new Map(project.assets.map((asset) => [asset.id, asset]))
-    const options: HtmlOptions = { mode: 'full', ...request.html }
+    const scale = request.maxSide ? Math.min(1, request.maxSide / Math.max(page.width, page.height)) : 1
+    const width = Math.max(1, Math.round(page.width * scale))
+    const height = Math.max(1, Math.round(page.height * scale))
+    const options: HtmlOptions = { mode: 'full', ...request.html, ...(scale < 1 ? { previewScale: scale } : {}) }
     const html = buildPageHtml(page, project.assets, options)
     const blockedRequests: string[] = []
     const assetErrors: string[] = []
-    const browser = await this.getBrowser()
-    let context: BrowserContext | null = null
+    const { context, tab, verified } = batch
+    const handler: Parameters<BrowserContext['route']>[1] = async (route) => {
+      const url = route.request().url()
+      if (url === `${RENDER_ORIGIN}/page.html`) {
+        await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html })
+        return
+      }
+      const match = /^https:\/\/shotluma\.invalid\/(asset|font)\/([A-Za-z0-9_-]{1,64})$/.exec(url)
+      const asset = match ? assets.get(match[2]!) : undefined
+      if (!asset) {
+        blockedRequests.push(url.slice(0, 200))
+        await route.abort('blockedbyclient')
+        return
+      }
+      try {
+        const bytes = await verifiedAsset(verified, projectDir, asset)
+        await route.fulfill({ status: 200, contentType: asset.mime, body: bytes })
+      } catch (error) {
+        assetErrors.push(`${asset.id}: ${(error as Error).message}`)
+        await route.abort('failed')
+      }
+    }
     try {
-      context = await browser.newContext({
-        viewport: { width: page.width, height: page.height },
-        deviceScaleFactor: 1,
-        serviceWorkers: 'block',
-        acceptDownloads: false,
-        colorScheme: 'light',
-        reducedMotion: 'reduce',
-        locale: 'en-US',
-      })
-      context.setDefaultTimeout(this.config.limits.renderTimeoutMs)
-      await context.route('**/*', async (route) => {
-        const url = route.request().url()
-        if (url === `${RENDER_ORIGIN}/page.html`) {
-          await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html })
-          return
-        }
-        const match = /^https:\/\/shotluma\.invalid\/(asset|font)\/([A-Za-z0-9_-]{1,64})$/.exec(url)
-        const asset = match ? assets.get(match[2]!) : undefined
-        if (!asset) {
-          blockedRequests.push(url.slice(0, 200))
-          await route.abort('blockedbyclient')
-          return
-        }
-        try {
-          const bytes = await readVerifiedAsset(projectDir, asset)
-          await route.fulfill({ status: 200, contentType: asset.mime, body: bytes })
-        } catch (error) {
-          assetErrors.push(`${asset.id}: ${(error as Error).message}`)
-          await route.abort('failed')
-        }
-      })
-      const tab = await context.newPage()
+      await tab.setViewportSize({ width, height })
+      await context.route('**/*', handler)
       await tab.goto(`${RENDER_ORIGIN}/page.html`, { waitUntil: 'load' })
       const loadState = await tab.evaluate(LOAD_SCRIPT) as { fontErrors: string[]; broken: string[] }
       if (assetErrors.length > 0) {
         throw new DesignError('ASSET_INTEGRITY', `Render aborted: ${assetErrors.join('; ')}`, assetErrors)
       }
 
-      const layers = request.measure ? await measureLayers(tab) : []
+      const layers = request.measure ? await measureLayers(tab, scale) : []
       const registered = new Set(project.assets.filter((asset) => asset.purpose === 'font' && asset.fontFamily).map((asset) => asset.fontFamily!.toLowerCase()))
       const fonts = request.checkFonts ? await checkFonts(context, tab, page, registered) : []
 
@@ -172,20 +211,20 @@ export class Renderer {
       if (request.screenshot) {
         png = await tab.screenshot({
           type: 'png',
-          clip: { x: 0, y: 0, width: page.width, height: page.height },
+          clip: { x: 0, y: 0, width, height },
           omitBackground: true,
           animations: 'disabled',
           caret: 'hide',
           scale: 'css',
         })
         const meta = await sharp(png).metadata()
-        if (meta.width !== page.width || meta.height !== page.height) {
-          throw new DesignError('RENDER_SIZE_MISMATCH', `Renderer produced ${meta.width}×${meta.height}, expected ${page.width}×${page.height}.`)
+        if (meta.width !== width || meta.height !== height) {
+          throw new DesignError('RENDER_SIZE_MISMATCH', `Renderer produced ${meta.width}×${meta.height}, expected ${width}×${height}.`)
         }
       }
       return {
-        width: page.width,
-        height: page.height,
+        width,
+        height,
         ...(png ? { png } : {}),
         layers,
         fonts,
@@ -200,9 +239,18 @@ export class Renderer {
       log('error', 'Render failed', { page: page.id, error: (error as Error).message.split('\n')[0] })
       throw new DesignError('RENDER_FAILED', `Rendering page ${page.id} failed: ${(error as Error).message.split('\n')[0]}`)
     } finally {
-      if (context) await context.close().catch(() => undefined)
+      await context.unroute('**/*', handler).catch(() => undefined)
     }
   }
+}
+
+export function verifiedAsset(cache: Map<string, Promise<Buffer>>, projectDir: string, asset: Asset): Promise<Buffer> {
+  const key = JSON.stringify([projectDir, asset.file, asset.sha256])
+  const existing = cache.get(key)
+  if (existing) return existing
+  const pending = readVerifiedAsset(projectDir, asset)
+  cache.set(key, pending)
+  return pending
 }
 
 /** Reads an asset from the project and refuses it when its bytes differ from the recorded SHA-256. */
@@ -216,8 +264,8 @@ export async function readVerifiedAsset(projectDir: string, asset: Asset): Promi
   return bytes
 }
 
-async function measureLayers(tab: import('playwright-core').Page): Promise<LayerMeasure[]> {
-  return tab.evaluate(MEASURE_SCRIPT) as Promise<LayerMeasure[]>
+async function measureLayers(tab: import('playwright-core').Page, scale: number): Promise<LayerMeasure[]> {
+  return tab.evaluate(`(${MEASURE_SCRIPT})(${scale})`) as Promise<LayerMeasure[]>
 }
 
 /*
@@ -235,7 +283,7 @@ const LOAD_SCRIPT = `(async () => {
   return { fontErrors, broken };
 })()`
 
-const MEASURE_SCRIPT = `(() => {
+const MEASURE_SCRIPT = `(scale) => {
   const canvas = document.getElementById('canvas').getBoundingClientRect();
   const round = (value) => Math.round(value * 10) / 10;
   const out = [];
@@ -244,7 +292,7 @@ const MEASURE_SCRIPT = `(() => {
     const rect = element.getBoundingClientRect();
     const item = {
       layerId: element.dataset.layerId,
-      bounds: { x: round(rect.left - canvas.left), y: round(rect.top - canvas.top), width: round(rect.width), height: round(rect.height) },
+      bounds: { x: round((rect.left - canvas.left) / scale), y: round((rect.top - canvas.top) / scale), width: round(rect.width / scale), height: round(rect.height / scale) },
       width: round(element.offsetWidth),
       height: round(element.offsetHeight),
     };
@@ -269,7 +317,7 @@ const MEASURE_SCRIPT = `(() => {
     out.push(item);
   });
   return out;
-})()`
+}`
 
 const alnum = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
 
