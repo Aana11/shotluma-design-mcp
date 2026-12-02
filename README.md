@@ -12,6 +12,7 @@ Turn app screenshots into App Store images, product intros, device mockups, soci
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20server-6366F1)](https://modelcontextprotocol.io)
 [![CI](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml)
+[![ShotLuma Design score on Glama](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp)
 
 [中文说明](README.zh-CN.md) · [Install with AI](INSTALL.md) · [Gallery](examples/gallery/README.md) · [Compatibility](docs/COMPATIBILITY.md) · [Reference](docs/REFERENCE.md)
 

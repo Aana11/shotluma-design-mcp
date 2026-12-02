@@ -7,6 +7,8 @@ The release workflow publishes the section matching the tag as the GitHub Releas
 
 ## [Unreleased]
 
+- Link the verified Glama listing from both README editions.
+
 - Run macOS compatibility checks on demand. The release matrix tests the same tarball on Ubuntu with Node 20 and 22, and Windows with Node 22.
 - Fast-forward marketplace channels through the GitHub reference API, with optional repository-scoped credentials for channel updates that require workflow write access.
 

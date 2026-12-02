@@ -13,6 +13,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20server-6366F1)](https://modelcontextprotocol.io)
 [![CI](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml)
+[![ShotLuma Design 的 Glama 评分](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp)
 
 [English](README.md) · [让 AI 帮你安装](INSTALL.md) · [案例库](examples/gallery/README.md) · [兼容性](docs/COMPATIBILITY.md) · [参考文档](docs/REFERENCE.md)
 
