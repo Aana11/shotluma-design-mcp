@@ -7,6 +7,8 @@ The release workflow publishes the section matching the tag as the GitHub Releas
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-02
+
 - Add twelve editable multi-device layouts, with independent controls for the primary screenshot, relative size and spacing. Exploration compares relative spacing and hierarchy in the actual layout. Protected effects use explicit grants and have upright, uncropped alternatives.
 - New conversational projects with an open visual brief default to three real previews. Fast and guided modes handle direct requests and guided choices. Interactive projects record a selection or explicit delegation before final export.
 - Keep screenshots, copy and canvas requirements consistent across options. Compare measured layouts and actual screenshot treatment. Mix visual style, composition, art direction and presentation independently.
@@ -98,7 +100,8 @@ Plugin release: ShotLuma Design can now be installed as a Codex plugin or a Clau
 ### Added
 - Initial MCP stdio design engine: projects, byte-exact asset import with protection, layout generation, structured operations, local headless rendering, inspection, validation with protected-pixel fidelity checks, PNG/ZIP/project export, CLI.
 
-[Unreleased]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Aana11/shotluma-design-mcp/compare/v0.1.0...v0.2.0

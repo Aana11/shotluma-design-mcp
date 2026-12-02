@@ -3,12 +3,12 @@
 Every client runs the same npm package and the same command:
 
 ```text
-npx -y shotluma-design-mcp@0.4.0 serve
+npx -y shotluma-design-mcp@0.5.0 serve
 ```
 
 There is one engine and one MCP server. The clients differ only in where the entry is written. The JSON, TOML and YAML snippets below are the ones `scripts/e2e/client-configs.mjs` parses and launches in its protocol test (see [COMPATIBILITY.md](COMPATIBILITY.md)). Pin an exact version and replace it when you update.
 
-Before you start: Node.js ≥ 20.10. To avoid a first-start timeout, run `npx -y shotluma-design-mcp@0.4.0 setup` once (see [INSTALL.md](../INSTALL.md#4-pre-download-the-engine-avoids-a-first-start-timeout)). Use **either** the plugin **or** a manual entry, never both.
+Before you start: Node.js ≥ 20.10. To avoid a first-start timeout, run `npx -y shotluma-design-mcp@0.5.0 setup` once (see [INSTALL.md](../INSTALL.md#4-pre-download-the-engine-avoids-a-first-start-timeout)). Use **either** the plugin **or** a manual entry, never both.
 
 ## Claude Code — plugin
 
@@ -19,7 +19,7 @@ claude plugin install shotluma-design@shotluma
 
 Inside Claude Code: `/plugin marketplace add https://github.com/Aana11/shotluma-design-mcp.git#stable`, then `/plugin install shotluma-design@shotluma`. Restart or start a new session. `#stable` follows tested releases, `#beta` follows pre-releases, and `#v0.3.0` pins one version.
 
-Manual alternative (no skills): `claude mcp add shotluma-design -- npx -y shotluma-design-mcp@0.4.0 serve`.
+Manual alternative (no skills): `claude mcp add shotluma-design -- npx -y shotluma-design-mcp@0.5.0 serve`.
 
 ## Codex — plugin
 
@@ -35,7 +35,7 @@ Manual alternative (`~/.codex/config.toml`):
 ```toml
 [mcp_servers.shotluma-design]
 command = "npx"
-args = ["-y", "shotluma-design-mcp@0.4.0", "serve"]
+args = ["-y", "shotluma-design-mcp@0.5.0", "serve"]
 startup_timeout_sec = 180
 tool_timeout_sec = 600
 ```
@@ -54,7 +54,7 @@ Result: the plugin is enabled, the skills `shotluma-design` and `shotluma-setup`
 Manual alternative: `~/.zcode/cli/config.json` → `mcp.servers`, or `~/.agents/mcp.json`:
 
 ```json
-{ "mcpServers": { "shotluma-design": { "command": "npx", "args": ["-y", "shotluma-design-mcp@0.4.0", "serve"], "timeoutMs": 180000 } } }
+{ "mcpServers": { "shotluma-design": { "command": "npx", "args": ["-y", "shotluma-design-mcp@0.5.0", "serve"], "timeoutMs": 180000 } } }
 ```
 
 ## DeepSeek Harness
@@ -69,7 +69,7 @@ DeepSeek Harness connects MCP servers through `@deepseek-ai/dsh-mcp-client`. Add
         serverName: shotluma
         transport: stdio
         command: npx
-        args: ['-y', 'shotluma-design-mcp@0.4.0', 'serve']
+        args: ['-y', 'shotluma-design-mcp@0.5.0', 'serve']
         toolCallTimeoutMs: 600000
 ```
 
@@ -89,7 +89,7 @@ Note: DeepSeek Harness removes environment variables whose names contain KEY, TO
     "shotluma-design": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "shotluma-design-mcp@0.4.0", "serve"]
+      "args": ["-y", "shotluma-design-mcp@0.5.0", "serve"]
     }
   }
 }
@@ -106,7 +106,7 @@ Note: DeepSeek Harness removes environment variables whose names contain KEY, TO
     "servers": {
       "shotluma-design": {
         "type": "local",
-        "command": ["npx", "-y", "shotluma-design-mcp@0.4.0", "serve"],
+        "command": ["npx", "-y", "shotluma-design-mcp@0.5.0", "serve"],
         "timeout": { "startup": 180000 }
       }
     }
@@ -121,28 +121,28 @@ Older OpenCode versions put the server directly under `"mcp": { "shotluma-design
 From a terminal (VS Code adds it to your user MCP configuration):
 
 ```bash
-code --add-mcp "{\"name\":\"shotluma-design\",\"type\":\"stdio\",\"command\":\"npx\",\"args\":[\"-y\",\"shotluma-design-mcp@0.4.0\",\"serve\"]}"
+code --add-mcp "{\"name\":\"shotluma-design\",\"type\":\"stdio\",\"command\":\"npx\",\"args\":[\"-y\",\"shotluma-design-mcp@0.5.0\",\"serve\"]}"
 ```
 
 Or per workspace, `.vscode/mcp.json`:
 
 ```json
-{ "servers": { "shotluma-design": { "type": "stdio", "command": "npx", "args": ["-y", "shotluma-design-mcp@0.4.0", "serve"] } } }
+{ "servers": { "shotluma-design": { "type": "stdio", "command": "npx", "args": ["-y", "shotluma-design-mcp@0.5.0", "serve"] } } }
 ```
 
 Newer Copilot releases also read the portable format in `~/.copilot/mcp-config.json` or `<workspace>/.mcp.json`:
 
 ```json
-{ "mcpServers": { "shotluma-design": { "type": "stdio", "command": "npx", "args": ["-y", "shotluma-design-mcp@0.4.0", "serve"], "tools": ["*"] } } }
+{ "mcpServers": { "shotluma-design": { "type": "stdio", "command": "npx", "args": ["-y", "shotluma-design-mcp@0.5.0", "serve"], "tools": ["*"] } } }
 ```
 
 ## Any other MCP client
 
-Run `npx -y shotluma-design-mcp@0.4.0 serve` as a local stdio server. Useful additions to the args:
+Run `npx -y shotluma-design-mcp@0.5.0 serve` as a local stdio server. Useful additions to the args:
 
 - `--allow <folder>` allows a folder for this client only (alternative to the persistent `allow` command).
 - `--no-image-return` never returns image content to the client.
-- Windows clients that cannot start `npx`: `"command": "cmd", "args": ["/c", "npx", "-y", "shotluma-design-mcp@0.4.0", "serve"]`.
+- Windows clients that cannot start `npx`: `"command": "cmd", "args": ["/c", "npx", "-y", "shotluma-design-mcp@0.5.0", "serve"]`.
 
 ## Update and uninstall
 

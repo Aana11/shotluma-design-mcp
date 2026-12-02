@@ -2,7 +2,7 @@
 
 > Local MCP design engine for AI assistants: turns app screenshots into App Store images, device mockups, social posts and launch banners. The assistant makes the design decisions; ShotLuma renders them deterministically in a headless browser, verifies that screenshots are never redrawn or covered, and exports exact-size PNG/ZIP plus an editable project. npm package `shotluma-design-mcp`, stdio transport, Node.js ≥ 20.10, no account or API key.
 
-Run it: `npx -y shotluma-design-mcp@0.4.0 serve` (pin an exact version). Claude Code, Codex and ZCode install it as a plugin from this repository's marketplace; other clients add one MCP server entry. Use the plugin or the server entry, not both.
+Run it: `npx -y shotluma-design-mcp@0.5.0 serve` (pin an exact version). Claude Code, Codex and ZCode install it as a plugin from this repository's marketplace; other clients add one MCP server entry. Use the plugin or the server entry, not both.
 
 ## Install
 

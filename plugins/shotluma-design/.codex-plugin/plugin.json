@@ -1,6 +1,6 @@
 {
   "name": "shotluma-design",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Local design engine for screenshots and marketing images: create layered design projects, place original screenshots in device frames without redrawing them, render with a local headless browser, validate and export exact-size PNG/ZIP. Runs entirely on your machine (requires Node.js 20.10+ and a local Chromium/Chrome/Edge).",
   "author": {
     "name": "Aana11",
