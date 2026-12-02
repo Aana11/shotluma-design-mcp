@@ -73,7 +73,7 @@ node scripts/e2e/plugin-lifecycle.mjs --claude <path to claude>   # real Claude 
 2. **Trusted publishing.** On npmjs.com → package settings → *Trusted publishers* → GitHub Actions: repository `Aana11/shotluma-design-mcp`, workflow `release.yml`, environment `release`. The `publish-npm` job requests `id-token: write` and publishes with `--provenance`. A repository secret `NPM_TOKEN` is only a fallback until trusted publishing is configured; delete it afterwards.
 3. **GitHub environment.** The environment `release` guards the `publish-npm` job. Optionally add required reviewers so every publish needs a manual approval (everything after npm waits for it).
 4. **Ruleset for `main`.** Keep only "Restrict deletions" and "Block force pushes". Do not require pull requests or status checks on `main`: they block direct commits (a status check cannot pass before the commit is pushed).
-5. **Channel branches.** The first stable release creates `stable` and `beta`. If you protect them, allow `github-actions[bot]` to push (fast-forward).
+5. **Channel branches.** The first stable release creates `stable` and `beta`. The workflow updates existing branches through GitHub's reference API with `force: false`. If GitHub requires workflow write access for advancing a channel across workflow changes, configure the repository Actions secret `CHANNEL_PUSH_TOKEN` with a fine-grained token scoped to this repository and **Contents: write** and **Workflows: write**. Only the channel job uses that optional credential. Apply any branch rules to allow the configured actor to fast-forward the channel.
 
 ## Releasing a version
 

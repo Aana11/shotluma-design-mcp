@@ -274,20 +274,35 @@ jobs:
           ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
       - name: Fast-forward the marketplace channel
+        env:
+          GH_TOKEN: ${{ secrets.CHANNEL_PUSH_TOKEN || github.token }}
         run: |
-          # Fast-forward only: a non-fast-forward means someone moved the channel by hand
-          # (e.g. a rollback); resolve that deliberately instead of overwriting it.
+          git fetch --no-tags origin
+          api="repos/$GITHUB_REPOSITORY/git/refs"
           move() {
             local branch=$1
-            if git fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null \
-               && git merge-base --is-ancestor "$TAG_SHA" "origin/$branch"; then
-              echo "$branch already contains $TAG ($TAG_SHA); unchanged."
-              return 0
+            local current="refs/remotes/origin/$branch"
+            local updated
+            if git show-ref --verify --quiet "$current"; then
+              if git merge-base --is-ancestor "$TAG_SHA" "$current"; then
+                echo "$branch already contains $TAG ($TAG_SHA); unchanged."
+                return 0
+              fi
+              if ! git merge-base --is-ancestor "$current" "$TAG_SHA"; then
+                echo "::error::$branch has diverged from $TAG. Resolve it before moving the channel."
+                return 1
+              fi
+              updated=$(gh api --method PATCH "$api/heads/$branch" -f sha="$TAG_SHA" -F force=false --jq '.object.sha') || return 1
+            else
+              updated=$(gh api --method POST "$api" -f ref="refs/heads/$branch" -f sha="$TAG_SHA" --jq '.object.sha') || return 1
             fi
-            git push origin "$TAG_SHA:refs/heads/$branch"
+            test "$updated" = "$TAG_SHA" || return 1
             echo "$branch -> $TAG ($TAG_SHA)" >> "$GITHUB_STEP_SUMMARY"
           }
-          move "$CHANNEL"
+          if ! move "$CHANNEL"; then
+            echo "::error::Channel sync failed. If GitHub requires workflow write access, configure CHANNEL_PUSH_TOKEN and re-run from main."
+            exit 1
+          fi
           if [ "$CHANNEL" = "stable" ]; then
             move beta || echo "::warning::beta branch not fast-forwarded to $TAG"
           fi
