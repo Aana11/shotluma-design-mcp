@@ -29,7 +29,7 @@ try {
   const round = await service.generateCandidates({
     project: dir, pageId: source,
     text: { headline: 'Make room for ideas', subheadline: 'Keep your day in focus.' },
-    rationales: ['A clear first impression with a cinematic spotlight and three screens across.', 'An editorial headline leaves room for a compact group of screens.', 'A softer palette and organic forms support a quieter product story.'],
+    rationales: ['An even row under a cinematic spotlight makes the screens easy to compare.', 'An editorial headline leads into one large interface and two supporting screens.', 'Alternating screen sizes and floating planes add depth to a quieter product story.'],
   })
   const request = { project: dir, pageIds: round.activeCandidateIds, comparisonSheet: true }
   const preview = (await service.renderPreview(request)).result

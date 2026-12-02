@@ -22,12 +22,13 @@ import { listVisualStyles } from '../style/visual-styles.js'
 import { effectiveProject, presentationReport, SCREEN_DISPLAY_GUIDE, type PresentationEntry } from '../presentation/screen-display.js'
 import { displayPreviewSheet, previewScreenDisplay } from '../presentation/display-preview.js'
 import { ART_DIRECTIONS, listArtDirections } from '../art/catalog.js'
-import { assertDistinct, autoCombos, compareCompositions, completeCombo, describeComposition, LETTERS, screenshotsFor, seedOf, textFromPage, type ComboInput } from '../art/candidates.js'
+import { assertDistinct, autoCombos, compareCompositions, compareDeviceStructures, completeCombo, describeComposition, LETTERS, screenshotsFor, seedOf, textFromPage, type ComboInput } from '../art/candidates.js'
+import { defaultDeviceLayout } from '../art/device-layout-catalog.js'
 import { compose, type ComposeText } from '../art/composer.js'
 import { fontsFor } from '../art/fonts.js'
 import { derivePalette, productColors } from '../art/palette.js'
 import { readVerifiedAsset, verifiedAsset, type RenderRequest } from '../renderer/renderer.js'
-import type { ArtCombo, CandidateMeta } from '../engine/schema.js'
+import type { ArtCombo, CandidateMeta, DeviceLayout, DeviceLayoutReport } from '../engine/schema.js'
 import { withProjectLock } from '../project/lock.js'
 import { readIndex, readSnapshot, recordRevision, restoredProject, setRedo, stateOf, type Actor } from '../project/history.js'
 import { continuePhrase, newFeedback, readCollab, writeCollab, type FeedbackItem } from '../collab/collab.js'
@@ -348,9 +349,11 @@ export class DesignService {
   // ---------------------------------------------------------------------------
 
   listLayoutStyles() {
+    const { compositions, deviceLayouts } = this.listArtDirections({ detail: 'summary' })
     return {
       styles: (Object.keys(LAYOUT_STYLES) as LayoutStyle[]).map((id) => ({ id, ...LAYOUT_STYLES[id], ...LAYOUT_LABELS[id], ...thumbnailInfo('layout', id) })),
-      compositions: this.listArtDirections({ detail: 'summary' }).compositions,
+      compositions,
+      deviceLayouts,
       studioRecommendation: { offer: true, launch: 'on_request' },
       frames: {
         none: 'Screenshot only (optional shadow/corner radius).',
@@ -445,15 +448,37 @@ export class DesignService {
     const round = newId('rd')
     const createdAt = new Date().toISOString()
     const operations: Record<string, unknown>[] = []
-    const summaries: { pageId: string; label: string; combo: ArtCombo; rationale: string; notes: string[]; degraded: string[]; design: ReturnType<typeof describeComposition> }[] = []
+    const summaries: { pageId: string; label: string; combo: ArtCombo; rationale: string; notes: string[]; degraded: string[]; deviceLayout?: DeviceLayoutReport; design: ReturnType<typeof describeComposition> }[] = []
     const fonts = fontsFor(Object.values(text).flat().join(' '))
     const items = shots.map((asset) => ({ assetId: asset.id, aspect: asset.width / Math.max(1, asset.height), protected: asset.protection.enabled, grants: Object.keys(asset.protection.grants) as never }))
-    combos.forEach((combo, index) => {
-      const palette = derivePalette(colors, combo.artDirection, combo.visualStyles, project.visualSystem)
-      const result = compose({
-        width, height, text, combo, palette, fonts, display, items, keepAllScreens,
-        seed: seedOf(keepAllScreens ? `${project.id}:${combo.artDirection}:${combo.composition}` : `${round}:${index}`),
-      })
+    combos.forEach((requested, index) => {
+      const inferred = keepAllScreens && shots.length > 1 && !requested.deviceLayout
+      const palette = derivePalette(colors, requested.artDirection, requested.visualStyles, project.visualSystem)
+      const build = (combo: ArtCombo) => {
+        const result = compose({
+          width, height, text, combo, palette, fonts, display, items, keepAllScreens,
+          seed: seedOf(keepAllScreens || combo.deviceLayout ? `${project.id}:${combo.artDirection}:${combo.composition}` : `${round}:${index}`),
+        })
+        return { combo, result, design: describeComposition(result, combo, width, height) }
+      }
+      const differentFromEarlier = (option: ReturnType<typeof build>) => summaries.every((prior) =>
+        compareDeviceStructures(prior.design.deviceStructure, option.design.deviceStructure).distinct)
+      let built = build(inferred ? { ...requested, deviceLayout: { id: defaultDeviceLayout(requested) } } : requested)
+      if (inferred && !differentFromEarlier(built)) {
+        const alternatives = ['linear-array', 'asymmetric', 'floating-depth', 'center-hero', 'triangular', 'staggered', 'freeform', 'diagonal-flow'] as const
+        const seen = new Set(summaries.map((item) => item.combo.deviceLayout?.id))
+        for (const id of alternatives) {
+          if (seen.has(id) || id === built.combo.deviceLayout?.id) continue
+          const option = build({ ...requested, deviceLayout: { id } })
+          const report = option.result.devicePlan?.report
+          if (report && report.minScreenSide >= report.targetMinSide * 0.82 && differentFromEarlier(option)) {
+            built = option
+            break
+          }
+        }
+      }
+      const { combo, result, design } = built
+      const layoutReport = result.devicePlan ? { deviceLayout: result.devicePlan.report } : {}
       const pageId = newId('pg')
       const label = `${LETTERS[index]} · ${ART_DIRECTIONS[combo.artDirection].name}`
       const rationale = input.rationales?.[index] ?? ART_DIRECTIONS[combo.artDirection].idea
@@ -461,15 +486,17 @@ export class DesignService {
         op: 'add_page',
         page: {
           id: pageId, name: `Candidate ${LETTERS[index]} — ${ART_DIRECTIONS[combo.artDirection].name}`, width, height, background: result.background,
-          preview: { direction: combo.artDirection, label, candidate: { round, combo, status: 'proposed', createdBy: input.createdBy ?? 'ai', createdAt, copy: text, assetIds: shots.map((asset) => asset.id), ...(source && !source.preview ? { sourcePageId: source.id } : {}), rationale, ...(result.degraded.length > 0 ? { degraded: result.degraded } : {}) } },
+          preview: { direction: combo.artDirection, label, candidate: { round, combo, ...layoutReport, status: 'proposed', createdBy: input.createdBy ?? 'ai', createdAt, copy: text, assetIds: shots.map((asset) => asset.id), ...(source && !source.preview ? { sourcePageId: source.id } : {}), rationale, ...(result.degraded.length > 0 ? { degraded: result.degraded } : {}) } },
         },
       })
       if (pageChoice) operations.push({ op: 'set_screen_display', scope: 'page', pageId, mode: pageChoice.mode, source: pageChoice.source, ...(pageChoice.reason ? { reason: pageChoice.reason } : {}) })
       operations.push(...result.layers.map((layer) => ({ op: 'add_layer', pageId, layer })))
-      summaries.push({ pageId, label, combo, rationale, notes: result.notes, degraded: result.degraded, design: describeComposition(result, combo, width, height) })
+      summaries.push({ pageId, label, combo, rationale, notes: result.notes, degraded: result.degraded, ...layoutReport, design })
     })
     const differences = compareCompositions(summaries)
-    if (differences.some((pair) => !pair.distinct)) notes.push('Some pairs are visually close. See differences for actual title and screenshot placement, treatment and styling. Vary the composition for a clearer comparison.')
+    if (shots.length > 1 && differences.some((pair) => !pair.deviceArrangement.distinct)) {
+      notes.push('Some options share the same device arrangement at these sizes. The comparison discounts whole-group moves and scaling. Explicit layouts were preserved, and automatic alternatives had to fit the same canvas and readable-screen constraints.')
+    } else if (differences.some((pair) => !pair.distinct)) notes.push('Some pairs differ in fewer than three design dimensions. See the measured layout and styling differences.')
     const { ok: _ok, revision, results: _results, changedPages: _pages, hint: _hint, ...workflow } = await this.commitOperations({ project: dir, operations, expectedRevision: project.revision, actor: input.createdBy === 'studio' ? 'user' : 'ai', summary: 'Generated design options' }, (updated) => {
       if (isInteractive(updated)) updated.workflow = { mode: updated.workflow!.mode, round }
     })
@@ -502,7 +529,7 @@ export class DesignService {
     if (input.pages.length === 0) throw new DesignError('INVALID_INPUT', 'pages must list at least one page.')
     const styles = project.visualSystem?.styles ?? []
     const saved = project.visualSystem?.art
-    const comboInput: ComboInput | undefined = input.combo ?? (saved?.artDirection ? { artDirection: saved.artDirection, ...(saved.composition ? { composition: saved.composition } : {}), ...(saved.presentation ? { presentation: saved.presentation } : {}), ...(saved.secondaryArtDirection ? { secondaryArtDirection: saved.secondaryArtDirection } : {}) } : undefined)
+    const comboInput: ComboInput | undefined = input.combo ?? (saved?.artDirection ? { artDirection: saved.artDirection, ...(saved.composition ? { composition: saved.composition } : {}), ...(saved.presentation ? { presentation: saved.presentation } : {}), ...(saved.deviceLayout ? { deviceLayout: saved.deviceLayout } : {}), ...(saved.secondaryArtDirection ? { secondaryArtDirection: saved.secondaryArtDirection } : {}) } : undefined)
     if (!comboInput) throw new DesignError('INVALID_INPUT', 'No art direction: pass combo, or select a candidate first (manage_candidates select saves it to visualSystem.art).')
     const existing = input.pages.map((spec) => (spec.pageId ? this.pagesOf(project, [spec.pageId])[0]! : undefined))
     const width = input.width ?? existing.find(Boolean)?.width
@@ -536,12 +563,13 @@ export class DesignService {
         operations.push({ op: 'add_page', page: { id: pageId, name: spec.name ?? `${String(index + 1).padStart(2, '0')}`, width, height, background: result.background } })
       }
       operations.push(...result.layers.map((layer) => ({ op: 'add_layer', pageId, layer })))
-      summaries.push({ pageId, assets: shots.map((asset) => asset.id), notes: result.notes, degraded: result.degraded })
+      summaries.push({ pageId, assets: shots.map((asset) => asset.id), notes: result.notes, degraded: result.degraded, ...(result.devicePlan ? { deviceLayout: result.devicePlan.report } : {}) })
     })
-    const art = { artDirection: combo.artDirection, composition: combo.composition, presentation: combo.presentation, ...(combo.secondaryArtDirection ? { secondaryArtDirection: combo.secondaryArtDirection } : {}) }
-    operations.push(project.visualSystem
-      ? { op: 'set_visual_system', patch: { art, ...(combo.visualStyles.length > 0 ? { styles: combo.visualStyles } : {}) } }
-      : { op: 'set_visual_system', visualSystem: { direction: 'auto', styles: combo.visualStyles, status: 'proposed', art } })
+    const art = { artDirection: combo.artDirection, composition: combo.composition, presentation: combo.presentation, ...(combo.deviceLayout ? { deviceLayout: combo.deviceLayout } : {}), ...(combo.secondaryArtDirection ? { secondaryArtDirection: combo.secondaryArtDirection } : {}) }
+    operations.push({ op: 'set_visual_system', visualSystem: {
+      ...(project.visualSystem ?? { direction: 'auto', styles: [], status: 'proposed' }), art,
+      ...(combo.visualStyles.length ? { styles: combo.visualStyles } : {}),
+    } })
     const applied = await this.applyOperations({ project: dir, operations, ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}) })
     return { projectId: project.id, revision: applied.revision, combo, pages: summaries, next: 'render_preview the pages, then validate_design and export_design.' }
   }
@@ -564,7 +592,7 @@ export class DesignService {
     delegatedByUser?: string
     replaceSource?: boolean
     status?: 'proposed' | 'rejected' | 'selected'
-    mix?: { from: string[]; composition?: string; artDirection?: string; presentation?: string; secondaryArtDirection?: string; visualStyles?: string | ArtCombo['visualStyles'] }
+    mix?: { from: string[]; composition?: string; artDirection?: string; presentation?: string; secondaryArtDirection?: string; visualStyles?: string | ArtCombo['visualStyles']; deviceLayout?: string | DeviceLayout }
     expectedRevision?: number
   }, channel: 'chat' | 'studio' = 'chat') {
     const dir = this.resolveProjectDir(input.project)
@@ -587,7 +615,7 @@ export class DesignService {
         const rounds = new Map<string, unknown[]>()
         for (const { page, meta } of all) {
           const list = rounds.get(meta.round) ?? []
-          list.push({ pageId: page.id, label: page.preview?.label, status: meta.status, combo: meta.combo, rationale: meta.rationale, degraded: meta.degraded, sourcePageId: meta.sourcePageId, createdBy: meta.createdBy, createdAt: meta.createdAt })
+          list.push({ pageId: page.id, label: page.preview?.label, status: meta.status, combo: meta.combo, deviceLayout: meta.deviceLayout, rationale: meta.rationale, degraded: meta.degraded, sourcePageId: meta.sourcePageId, createdBy: meta.createdBy, createdAt: meta.createdAt })
           rounds.set(meta.round, list)
         }
         return { projectId: project.id, revision: project.revision, rounds: [...rounds.entries()].map(([round, candidates]) => ({ round, candidates })), art: project.visualSystem?.art ?? null, ...workflowInfo(project) }
@@ -605,10 +633,12 @@ export class DesignService {
         const operations: Record<string, unknown>[] = all.filter((item) => item.meta.round === chosen.meta.round).map((item) =>
           withMeta(item.page.id, item.page.preview!, { status: item.page.id === chosen.page.id ? 'selected' : item.meta.status === 'selected' ? 'proposed' : item.meta.status }))
         const combo = chosen.meta.combo
-        const art = { artDirection: combo.artDirection, composition: combo.composition, presentation: combo.presentation, ...(combo.secondaryArtDirection ? { secondaryArtDirection: combo.secondaryArtDirection } : {}), ...(input.note ? { notes: input.note.slice(0, 600) } : {}) }
-        operations.push(project.visualSystem
-          ? { op: 'set_visual_system', patch: { art, ...(combo.visualStyles.length > 0 ? { styles: combo.visualStyles } : {}), ...(confirm ? { status: 'confirmed', confirmation: note.slice(0, 500) } : {}) } }
-          : { op: 'set_visual_system', visualSystem: { direction: 'auto', styles: combo.visualStyles, status: confirm ? 'confirmed' : 'proposed', ...(confirm ? { confirmation: note.slice(0, 500) } : {}), art } })
+        const art = { artDirection: combo.artDirection, composition: combo.composition, presentation: combo.presentation, ...(combo.deviceLayout ? { deviceLayout: combo.deviceLayout } : {}), ...(combo.secondaryArtDirection ? { secondaryArtDirection: combo.secondaryArtDirection } : {}), ...(input.note ? { notes: input.note.slice(0, 600) } : {}) }
+        operations.push({ op: 'set_visual_system', visualSystem: {
+          ...(project.visualSystem ?? { direction: 'auto', styles: [], status: 'proposed' }),
+          art, ...(combo.visualStyles.length ? { styles: combo.visualStyles } : {}),
+          ...(confirm ? { status: 'confirmed', confirmation: note.slice(0, 500) } : {}),
+        } })
         const applied = await this.commitOperations({ project: dir, operations, actor, summary: `Selected candidate ${label}`, ...rev }, (updated) => {
           if (interactive && confirm) {
             updated.workflow!.round = chosen.meta.round
@@ -663,7 +693,13 @@ export class DesignService {
           return (source ? source.meta.combo[key] : value) as never
         }
         const secondary = input.mix?.secondaryArtDirection
+        const compositionCandidate = from.find((item) => item.page.id === input.mix?.composition)
+        const layoutChoice = input.mix?.deviceLayout
+        const layout = typeof layoutChoice === 'string'
+          ? all.find((item) => item.page.id === layoutChoice)?.meta.combo.deviceLayout ?? { id: layoutChoice as DeviceLayout['id'] }
+          : layoutChoice ?? (compositionCandidate ?? from[0]!)?.meta.combo.deviceLayout
         const combo = {
+          ...(layout ? { deviceLayout: layout } : {}),
           composition: pick('composition', input.mix?.composition),
           artDirection: pick('artDirection', input.mix?.artDirection),
           presentation: pick('presentation', input.mix?.presentation),

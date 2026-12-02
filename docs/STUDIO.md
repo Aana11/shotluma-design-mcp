@@ -18,6 +18,12 @@ Studio opens on the comparison when the project has options awaiting confirmatio
 
 ![Studio comparing three real designs made from fictional notes-app screenshots](media/workflow/studio.jpg)
 
+### Arrange multiple devices
+
+Open **Device layouts** from the comparison. Pick a layout, choose the **Main screenshot**, and adjust the main screen's relative size or the gap in canvas pixels. **Preview selection** creates an editable option with the same art direction and screenshots. To restyle it, select a visual style without changing the device layout. You can compare the results by round.
+
+Layouts with a protected effect show two real sample renders side by side. The safe example shows the result without the grant. To enable rotation, overlap, perspective or a feature crop, explicitly tell the assistant which effect and screenshots you authorize, then generate a fresh preview.
+
 ## What you can do
 
 | Area | What |

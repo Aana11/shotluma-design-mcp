@@ -96,6 +96,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .catalog-image img { display: block; width: 100%; border-radius: 6px; }
 .catalog-large { display: block; width: 100%; max-height: 65vh; object-fit: contain; }
 .catalog-name { display: flex; align-items: center; gap: 4px; font-weight: 650; }
+.device-settings { padding: 10px; margin: 8px 0 12px; border: 1px solid var(--line); border-radius: 8px; }
+.device-settings select, .device-settings input { max-width: 100%; }
+.device-samples { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.device-samples figure { margin: 0; text-align: center; }
+.device-samples figcaption { margin-top: 8px; font-weight: 600; }
 @media (max-width: 780px) {
   .main.comparing { grid-template-columns: 1fr; }
   .main.comparing .side { display: none; }

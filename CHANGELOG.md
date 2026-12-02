@@ -7,6 +7,7 @@ The release workflow publishes the section matching the tag as the GitHub Releas
 
 ## [Unreleased]
 
+- Add twelve editable multi-device layouts, with independent controls for the primary screenshot, relative size and spacing. Exploration compares relative spacing and hierarchy in the actual layout. Protected effects use explicit grants and have upright, uncropped alternatives.
 - New conversational projects with an open visual brief default to three real previews. Fast and guided modes handle direct requests and guided choices. Interactive projects record a selection or explicit delegation before final export.
 - Keep screenshots, copy and canvas requirements consistent across options. Compare measured layouts and actual screenshot treatment. Mix visual style, composition, art direction and presentation independently.
 - Render candidates at a 960 px long edge by default. Reuse the browser context and verified assets across a round, cache renders by revision and settings, and preserve individual previews if the comparison fails.

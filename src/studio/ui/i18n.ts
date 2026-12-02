@@ -59,6 +59,18 @@ export const ZH: Record<string, string> = {
   'Inspect option': '查看方案详情',
   Regenerate: '重新生成',
   'Browse styles': '查看更多风格',
+  'Device layouts': '设备布局',
+  'Device layout': '设备摆放',
+  'Main screenshot': '主图',
+  'Relative main size': '主图相对大小',
+  'Screen gap (px)': '设备间距（像素）',
+  'Compact gallery': '紧凑图库',
+  'Single screen': '单屏',
+  'Protected effect: {effect}': '需授权的效果：{effect}。',
+  'Safe alternative': '安全替代效果',
+  'With separate permission': '单独授权后的效果',
+  'Smallest screen: {actual}px. Readability target: {target}px.': '最小截图为 {actual} 像素。可读尺寸目标为 {target} 像素。',
+  Automatic: '自动',
   'Visual styles': '视觉风格',
   'Style dimensions': '风格维度',
   'Art direction': '艺术方向',
@@ -301,6 +313,10 @@ export function t(key: string, params: Record<string, string | number> = {}): st
 /** Chinese for the composer's "degraded" notes (they name the permission that was missing). */
 export function degradedText(note: string): string {
   if (current !== 'zh') return note
+  if (/^Screens follow the fan arc/i.test(note)) return '截图保持端正，沿扇形弧线摆放。倾斜需要旋转授权。'
+  if (/^Screens form a stepped stack/i.test(note)) return '保留层叠方向并在设备间留空。实际叠放需要遮挡授权。'
+  if (/^Screens are staggered on depth planes/i.test(note)) return '截图正面朝向读者，利用错落位置和底板表现深度。转角需要透视授权。'
+  if (/^The main screen is enlarged/i.test(note)) return '主图完整放大。添加裁切特写需要这张截图的裁切授权。'
   if (/All supplied screenshots/i.test(note)) return '所有截图保持端正并分开摆放，单屏、叠放或倾斜处理已调整为适合整组截图的布局。'
   if (/framed device is used/i.test(note)) return '使用设备外框以呈现所请求的截图展示方式。'
   if (/rotation/i.test(note)) return '为保持截图原样，未旋转或倾斜（需要你授权“旋转”）。'

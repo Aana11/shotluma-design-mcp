@@ -4,7 +4,7 @@
  */
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { ART_DIRECTION_IDS, ASSET_PURPOSES, COMPOSITION_IDS, DEVICE_FRAMES, PRESENTATION_IDS, SCREEN_DISPLAYS, VISUAL_STYLE_IDS, WORKFLOW_MODES } from '../engine/schema.js'
+import { ART_DIRECTION_IDS, ASSET_PURPOSES, COMPOSITION_IDS, DeviceLayout, DEVICE_FRAMES, PRESENTATION_IDS, SCREEN_DISPLAYS, VISUAL_STYLE_IDS, WORKFLOW_MODES } from '../engine/schema.js'
 import { DesignError } from '../errors.js'
 import { DESIGN_GUIDELINES, OPERATIONS_REFERENCE, SERVER_INSTRUCTIONS } from '../guidelines/guidelines.js'
 import { listVisualStyles } from '../style/visual-styles.js'
@@ -44,6 +44,7 @@ const comboSchema = z.object({
   presentation: z.enum(PRESENTATION_IDS).optional().describe('Default: the art direction\'s default presentation.'),
   secondaryArtDirection: z.enum(ART_DIRECTION_IDS).optional().describe('Mix in the light/material of a second direction (not its structure).'),
   visualStyles: z.array(z.enum(VISUAL_STYLE_IDS)).max(3).optional().describe('Default: the saved visual system styles.'),
+  deviceLayout: DeviceLayout.optional().describe('Independent screen arrangement, primary asset, size and gap. Freeform accepts normalized anchors. Protected effects use existing grants only.'),
 })
 const copySchema = z.object({
   headline: z.string().max(200).optional().describe('One idea; "\\n" for intentional line breaks.'),
@@ -163,10 +164,11 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
 
   server.registerTool('generate_candidates', {
     title: 'Generate art-direction candidates',
-    description: 'In explore, generate three editable options by default on the same canvas with the same screenshots and copy. The result includes layout differences and protection adaptations. Render the options with render_preview (a comparison sheet is automatic for the active round); present the actual previews and offer Studio or chat. Wait for the user to choose, mix, adjust or delegate before promotion and export.',
+    description: 'In explore, generate three editable options on the same canvas with the same screenshots and copy. The result compares actual device arrangements. Use list_art_directions deviceLayouts to browse or keep the art direction and change only deviceLayout. Render the options and wait for the user’s decision or delegation.',
     inputSchema: {
       project: projectRef,
       pageId: z.string().optional().describe('Source page: its canvas, screenshots and copy are reused.'),
+      basisPageId: z.string().optional().describe('Reuse the assets and copy of this option while preserving the source page to replace on promotion.'),
       width: z.number().int().optional(),
       height: z.number().int().optional(),
       assetIds: z.array(z.string()).optional().describe('Screenshots to use (default: those on pageId, else all screenshots).'),
@@ -213,6 +215,7 @@ export function createMcpServer(service: DesignService, studio: StudioServer = n
         presentation: z.string().optional(),
         secondaryArtDirection: z.string().optional(),
         visualStyles: z.union([z.string(), z.array(z.enum(VISUAL_STYLE_IDS)).max(3)]).optional().describe('Take styles from this candidate id, or set explicit style ids while keeping the composition.'),
+        deviceLayout: z.union([z.string(), DeviceLayout]).optional().describe('Take an arrangement from a candidate id, name a layout id, or provide a full arrangement.'),
       }).optional(),
       expectedRevision: z.number().int().optional(),
     },

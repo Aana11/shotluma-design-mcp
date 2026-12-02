@@ -2,9 +2,9 @@
  * Candidate rounds: several art-direction combinations for the same page (same canvas, same
  * screenshots, same copy) so the user compares expression, not content.
  */
-import { flattenLayers } from '../engine/geometry.js'
+import { flattenLayers, type Rect } from '../engine/geometry.js'
 import {
-  ArtCombo, ART_DIRECTION_IDS, type ArtDirectionId, type Asset, type CompositionId, type Page, type PresentationId, type Project, type VisualStyleId,
+  ArtCombo, ART_DIRECTION_IDS, type ArtDirectionId, type Asset, type CompositionId, type DeviceLayout, type Page, type PresentationId, type Project, type VisualStyleId,
 } from '../engine/schema.js'
 import { DesignError } from '../errors.js'
 import { ART_DIRECTIONS, STYLE_AFFINITY } from './catalog.js'
@@ -16,6 +16,7 @@ export type ComboInput = {
   presentation?: PresentationId
   secondaryArtDirection?: ArtDirectionId
   visualStyles?: VisualStyleId[]
+  deviceLayout?: DeviceLayout
 }
 
 export function completeCombo(input: ComboInput, fallbackStyles: VisualStyleId[], screenshots: number): ArtCombo {
@@ -28,6 +29,7 @@ export function completeCombo(input: ComboInput, fallbackStyles: VisualStyleId[]
     composition: input.composition ?? spec.defaultComposition,
     artDirection: input.artDirection,
     presentation,
+    ...(input.deviceLayout ? { deviceLayout: input.deviceLayout } : {}),
     ...(input.secondaryArtDirection ? { secondaryArtDirection: input.secondaryArtDirection } : {}),
   })
   if (!parsed.success) throw new DesignError('INVALID_INPUT', `Invalid art combination: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`)
@@ -63,6 +65,81 @@ export function assertDistinct(combos: ArtCombo[]): string[] {
   return notes
 }
 
+function clusters(values: number[]): number[] {
+  const sorted = [...values].sort((a, b) => a - b)
+  const result: number[] = []
+  let start = -Infinity
+  for (const value of sorted) {
+    if (value - start > 0.13) { result.push(1); start = value }
+    else result[result.length - 1]! += 1
+  }
+  return result
+}
+
+/** Device-only geometry. A change of scale, location or paint order preserves the signature. */
+export function deviceStructure(rects: Rect[]) {
+  const points = rects.map((box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2, size: Math.sqrt(box.width * box.height) }))
+  if (!points.length) return { topology: 'no-screens', centers: [], sizes: [], rows: [], columns: [], overlappingPairs: 0 }
+  const xs = points.map((item) => item.x)
+  const ys = points.map((item) => item.y)
+  const avg = (values: number[]) => values.reduce((total, value) => total + value, 0) / values.length
+  const meanX = avg(xs)
+  const meanY = avg(ys)
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 0.001)
+  const averageSize = avg(points.map((point) => point.size))
+  const centers = points.map((point) => ({ x: (point.x - meanX) / span, y: (point.y - meanY) / span, weight: point.size / averageSize }))
+  const sizes = centers.map((point) => point.weight).sort((a, b) => b - a)
+  const rows = clusters(centers.map((point) => point.y))
+  const columns = clusters(centers.map((point) => point.x))
+  const main = centers.find((point) => point.weight === sizes[0])!
+  const hierarchy = (sizes[0] ?? 1) > (sizes[1] ?? 1) * 1.25
+  const overlappingPairs = rects.reduce((total, box, i) => total + rects.slice(0, i).filter((other) => {
+    const width = Math.min(box.x + box.width, other.x + other.width) - Math.max(box.x, other.x)
+    const height = Math.min(box.y + box.height, other.y + other.height) - Math.max(box.y, other.y)
+    return width > 0 && height > 0 && width * height > Math.min(box.width * box.height, other.width * other.height) * 0.03
+  }).length, 0)
+  let topology = 'freeform'
+  if (points.length === 1) topology = 'single'
+  else if (overlappingPairs > 0) topology = 'overlapping-stack'
+  else if (rows.length === 1) topology = hierarchy ? Math.abs(main.x) < 0.2 ? 'center-hero' : 'side-hero-row' : 'horizontal-array'
+  else if (columns.length === 1) topology = hierarchy ? 'weighted-column' : 'vertical-array'
+  else if (rows.length === 2 && points.length >= 3) {
+    topology = 'rows-' + rows.join('+')
+    if (points.length === 3) {
+      const vertical = [...centers].sort((a, b) => a.y - b.y)
+      const single = rows[0] === 1 ? vertical[0]! : vertical[2]!
+      const pair = rows[0] === 1 ? vertical.slice(1) : vertical.slice(0, 2)
+      const offset = single.x < Math.min(...pair.map((point) => point.x)) - 0.07 || single.x > Math.max(...pair.map((point) => point.x)) + 0.07
+      if (offset) topology = rows[0] === 1 ? 'staggered' : 'offset-2+1'
+    }
+  }
+  else if (columns.length === 2 && points.length >= 3) topology = (hierarchy ? 'asymmetric-' : 'columns-') + columns.join('+')
+  else {
+    const ordered = [...centers].sort((a, b) => a.x - b.x)
+    const first = ordered[0]!
+    const last = ordered.at(-1)!
+    const dx = last.x - first.x
+    const dy = last.y - first.y
+    if (Math.abs(dy) >= 0.20 && dx >= 0.20) {
+      const distance = Math.max(...ordered.map((point) => Math.abs((point.y - first.y) * dx - (point.x - first.x) * dy) / Math.hypot(dx, dy)))
+      if (distance < 0.095) topology = dy > 0 ? 'descending-diagonal' : 'ascending-diagonal'
+      else if (ordered.every((point, i) => i === 0 || (point.y - ordered[i - 1]!.y) * Math.sign(dy) >= -0.03)) topology = 'staggered'
+    }
+  }
+  return { topology, centers, sizes, rows, columns, overlappingPairs }
+}
+
+export function compareDeviceStructures(left: ReturnType<typeof deviceStructure>, right: ReturnType<typeof deviceStructure>) {
+  if (!left.centers.length || !right.centers.length) return { distinct: false, centerDistance: 0, sizeDifference: 0 }
+  const setDistance = (a: typeof left.centers, b: typeof right.centers) =>
+    a.reduce((sum, point) => sum + Math.min(...b.map((other) => Math.hypot(point.x - other.x, point.y - other.y))), 0) / a.length
+  const centerDistance = Math.max(setDistance(left.centers, right.centers), setDistance(right.centers, left.centers))
+  const sizeDifference = Math.max(...left.sizes.map((value, i) => Math.abs(value - (right.sizes[i] ?? 0))))
+  const distinct = centerDistance >= 0.12 || sizeDifference >= 0.23 || left.overlappingPairs !== right.overlappingPairs
+    || left.topology !== right.topology && centerDistance >= 0.062
+  return { distinct, centerDistance: Math.round(centerDistance * 1000) / 1000, sizeDifference: Math.round(sizeDifference * 1000) / 1000 }
+}
+
 export function describeComposition(result: ComposeResult, combo: ArtCombo, width: number, height: number) {
   const ratio = (n: number, size: number) => Math.round(n / size * 100)
   const headline = result.layers.find((layer) => layer.name === 'headline')
@@ -70,6 +147,7 @@ export function describeComposition(result: ComposeResult, combo: ArtCombo, widt
   return {
     artDirection: combo.artDirection,
     screenshotBoxesPercent: result.productRects.map((rect) => [ratio(rect.x, width), ratio(rect.y, height), ratio(rect.width, width), ratio(rect.height, height)]),
+    deviceStructure: deviceStructure(result.devicePlan?.placements.filter((item) => !item.crop).map((item) => item.rect) ?? result.productRects),
     titlePercent: headline ? [ratio(Number(headline.x), width), ratio(Number(headline.y), height), ratio(Number(headline.width), width)] : [],
     typography: style && { align: style.align, family: style.fontFamily, weight: style.fontWeight, size: style.fontSize, case: style.textTransform ?? 'original' },
     background: result.background,
@@ -84,15 +162,22 @@ export function compareCompositions(options: { pageId: string; design: ReturnTyp
     const { design: b } = right
     const positions = (d: typeof a) => [...d.titlePercent, ...d.screenshotBoxesPercent.flat()]
     const geometry = Math.max(0, ...positions(a).map((n, index) => Math.abs(n - (positions(b)[index] ?? 0))))
+    const multiDevice = a.deviceStructure.centers.length > 1 && b.deviceStructure.centers.length > 1
+    const devices = compareDeviceStructures(a.deviceStructure, b.deviceStructure)
+    const differentArrangement = multiDevice ? devices.distinct : geometry >= 4
     const changed = (x: unknown, y: unknown) => JSON.stringify(x) !== JSON.stringify(y)
     const dimensions = [
-      ...(geometry >= 4 ? ['composition'] : []),
+      ...(differentArrangement ? ['composition'] : []),
       ...(a.artDirection !== b.artDirection && changed(a.decoration, b.decoration) ? ['art_direction_and_space'] : []),
       ...(changed(a.typography, b.typography) ? ['typography'] : []),
       ...(changed(a.background, b.background) ? ['background_and_light'] : []),
       ...(changed(a.screenshotTreatment, b.screenshotTreatment) ? ['screenshot_presentation'] : []),
     ]
-    return { pages: [left.pageId, right.pageId], dimensions, largestLayoutDifferencePercent: geometry, distinct: geometry >= 4 && dimensions.length >= 3 }
+    return {
+      pages: [left.pageId, right.pageId], dimensions, largestLayoutDifferencePercent: geometry,
+      deviceArrangement: { topology: [a.deviceStructure.topology, b.deviceStructure.topology], ...devices },
+      distinct: differentArrangement && dimensions.length >= 3,
+    }
   }))
 }
 

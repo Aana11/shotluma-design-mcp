@@ -9,7 +9,8 @@ import { HttpTransport, TransportError, type StudioTransport } from './transport
 
 type Any = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 type View = 'pages' | 'candidates' | 'directions' | 'history' | 'feedback'
-type CatalogDimension = 'artDirections' | 'styles' | 'compositions' | 'presentations'
+type CatalogDimension = 'artDirections' | 'styles' | 'compositions' | 'presentations' | 'deviceLayouts'
+type DeviceSettings = { primaryAssetId?: string; heroWeight?: number; gap?: number }
 
 const state: {
   t: StudioTransport
@@ -30,8 +31,9 @@ const state: {
   round: string | null
   dimension: CatalogDimension
   catalogSelections: Partial<Record<CatalogDimension, string>>
+  deviceSettings: DeviceSettings
   unsubscribe: (() => void) | null
-} = { t: new HttpTransport(), handle: null, project: null, pageId: null, view: 'pages', catalog: null, history: null, feedback: null, previewRevision: null, validation: null, actual: false, busy: 0, live: false, picked: new Set(), compare: new Set(), round: null, dimension: 'artDirections', catalogSelections: {}, unsubscribe: null }
+} = { t: new HttpTransport(), handle: null, project: null, pageId: null, view: 'pages', catalog: null, history: null, feedback: null, previewRevision: null, validation: null, actual: false, busy: 0, live: false, picked: new Set(), compare: new Set(), round: null, dimension: 'artDirections', catalogSelections: {}, deviceSettings: {}, unsubscribe: null }
 
 const zh = () => lang() === 'zh'
 
@@ -138,6 +140,8 @@ async function openProject(handle: string) {
   state.pageId = null
   state.round = null
   state.compare.clear()
+  state.deviceSettings = {}
+  state.catalogSelections = {}
   state.unsubscribe?.()
   let timer: ReturnType<typeof setTimeout> | undefined
   state.unsubscribe = state.t.subscribe(handle, () => { clearTimeout(timer); timer = setTimeout(() => void refresh().catch(() => undefined), 250) })
@@ -292,18 +296,19 @@ function directionsPanel() {
   const art = state.catalog?.art
   if (!art) return h('div', { class: 'empty' }, t('Loading…'))
   const nav: [CatalogDimension, string][] = [
-    ['styles', 'Visual styles'], ['artDirections', 'Art directions'], ['compositions', 'Compositions'], ['presentations', 'Presentations'],
+    ['styles', 'Visual styles'], ['artDirections', 'Art directions'], ['compositions', 'Compositions'], ['presentations', 'Presentations'], ['deviceLayouts', 'Device layouts'],
   ]
   const entries: Any[] = state.dimension === 'styles' ? state.catalog?.styles?.styles : art[state.dimension]
   const count = state.picked.size
-  const chosen = Object.keys(state.catalogSelections).length > 0 || count > 0
+  const chosen = Object.keys(state.catalogSelections).length > 0 || Object.keys(state.deviceSettings).length > 0 || count > 0
   return h('div', { class: 'section' }, h('h2', {}, t('Styles')),
     h('div', { class: 'catalog-tabs', 'aria-label': t('Style dimensions') }, nav.map(([key, label]) =>
       h('button', { class: 'btn small', 'aria-pressed': state.dimension === key, onclick: () => { state.dimension = key; render() } }, t(label)))),
     h('div', { class: 'row catalog-actions' },
       h('button', { class: 'btn primary small', disabled: !page(), onclick: () => generate() },
-        count > 1 ? t('Generate {n} options', { n: count }) : chosen ? t('Preview selection') : t('Generate 3 suggested options')),
-      chosen ? h('button', { class: 'btn small ghost', onclick: () => { state.picked.clear(); state.catalogSelections = {}; render() } }, t('Clear')) : null),
+        count > 1 ? t('Generate {n} options', { n: count }) : chosen || state.dimension === 'deviceLayouts' ? t('Preview selection') : t('Generate 3 suggested options')),
+      chosen ? h('button', { class: 'btn small ghost', onclick: () => { state.picked.clear(); state.catalogSelections = {}; state.deviceSettings = {}; render() } }, t('Clear')) : null),
+    state.dimension === 'deviceLayouts' && page() ? deviceLayoutControls(page()) : null,
     h('div', { class: 'list' }, entries.map((item) => {
       const dimension = state.dimension
       const selected = dimension === 'artDirections' ? state.picked.has(item.id) : state.catalogSelections[dimension] === item.id
@@ -311,7 +316,7 @@ function directionsPanel() {
       const name = zh() ? item.nameZh : item.name
       const fits = zh() ? item.goodForZh ?? item.goodFor : item.goodFor
       return h('article', { class: 'catalog-entry' },
-        h('button', { class: 'catalog-image', title: t('View sample'), 'aria-label': t('View sample: {name}', { name }), onclick: () => modal(name, [h('img', { class: 'catalog-large', src: item.thumbnailPath, alt: name })], 'narrow') },
+        h('button', { class: 'catalog-image', title: t('View sample'), 'aria-label': t('View sample: {name}', { name }), onclick: () => showCatalogSample(item, name) },
           h('img', { src: item.thumbnailPath, alt: '', loading: 'lazy' })),
         h('div', {}, h('label', { class: 'catalog-name' },
           h('input', { type: 'checkbox', checked: selected, onchange: () => {
@@ -323,22 +328,71 @@ function directionsPanel() {
             render()
           } }), name),
           h('p', { class: 'hint' }, summary),
+          item.permission ? h('p', { class: 'note warn' }, t('Protected effect: {effect}', { effect: effectName(item.permission) }), ' ', zh() ? item.safeZh : item.safe) : null,
           fits?.length ? h('p', { class: 'note' }, t('Good for: {list}', { list: fits.slice(0, 3).join(zh() ? '、' : ', ') })) : null))
     })))
+}
+
+function showCatalogSample(item: Any, name: string) {
+  const image = (src: string, alt: string) => h('img', { class: 'catalog-large', src, alt })
+  if (!item.authorizedSample) {
+    modal(name, [image(item.thumbnailPath, name)], 'narrow')
+    return
+  }
+  modal(name, [h('div', { class: 'device-samples' },
+    h('figure', {}, image(item.thumbnailPath, t('Safe alternative')), h('figcaption', {}, t('Safe alternative'))),
+    h('figure', {}, image(item.authorizedSample.thumbnailPath, t('With separate permission')), h('figcaption', {}, t('With separate permission'))),
+  )], 'wide')
+}
+
+function currentCombo(current: Any) {
+  return current.preview?.candidate?.combo ?? state.project?.designDecisionSummary?.combo
+    ?? { ...state.project?.visualSystem?.art, visualStyles: state.project?.visualSystem?.styles }
+}
+
+function deviceLayoutControls(current: Any) {
+  const active = currentCombo(current)?.deviceLayout
+  const ids: string[] = current.preview?.candidate?.assetIds
+    ?? [...new Set<string>((current.presentation ?? []).map((entry: Any) => entry.assetId))]
+  const shots = state.project!.assets.filter((asset: Any) => ids.length ? ids.includes(asset.id) : asset.purpose === 'screenshot')
+  const primary = state.deviceSettings.primaryAssetId ?? active?.primaryAssetId
+    ?? current.preview?.candidate?.deviceLayout?.primaryAssetId ?? shots[0]?.id
+  const number = (key: 'heroWeight' | 'gap', label: string, min: number, max: number, step: number) =>
+    h('label', { class: 'field' }, t(label),
+      h('input', { type: 'number', min, max, step, value: state.deviceSettings[key] ?? active?.[key] ?? '',
+        placeholder: t('Automatic'), oninput: (event: Event) => {
+          const input = event.target as HTMLInputElement
+          if (input.value && input.validity.valid) state.deviceSettings[key] = input.valueAsNumber
+          else delete state.deviceSettings[key]
+        } }))
+  return h('div', { class: 'device-settings' },
+    h('label', { class: 'field' }, t('Main screenshot'), h('select', { onchange: (event: Event) => {
+      state.deviceSettings.primaryAssetId = (event.target as HTMLSelectElement).value
+      render()
+    } }, shots.map((asset: Any) => h('option', { value: asset.id, selected: asset.id === primary }, asset.name)))),
+    number('heroWeight', 'Relative main size', 0.75, 2.5, 0.05),
+    number('gap', 'Screen gap (px)', 0, 2000, 1))
 }
 
 async function generate(useDefault = false) {
   const current = page()
   if (!current) return
-  const base = current.preview?.candidate?.combo ?? state.project?.designDecisionSummary?.combo
+  const base = currentCombo(current)
   const visualStyles = state.catalogSelections.styles ? [state.catalogSelections.styles] : base?.visualStyles
+  const chosenLayout = state.catalogSelections.deviceLayouts
+    ?? (state.dimension === 'deviceLayouts' && !useDefault ? base?.deviceLayout?.id ?? 'center-hero' : undefined)
+  const hasDeviceSettings = Object.keys(state.deviceSettings).length > 0
+  const deviceLayout = chosenLayout || hasDeviceSettings || base?.deviceLayout
+    ? { ...base?.deviceLayout, id: chosenLayout ?? base?.deviceLayout?.id ?? 'center-hero', ...state.deviceSettings }
+    : undefined
   const selected = state.picked.size > 0 ? [...state.picked]
-    : Object.keys(state.catalogSelections).length > 0 ? [base?.artDirection ?? 'cinematic-hero'] : []
+    : Object.keys(state.catalogSelections).length > 0 || hasDeviceSettings || chosenLayout ? [base?.artDirection ?? 'cinematic-hero'] : []
   const combos = selected.map((artDirection) => ({
     artDirection,
     ...(state.catalogSelections.compositions ? { composition: state.catalogSelections.compositions } : state.picked.size === 0 && base?.composition ? { composition: base.composition } : {}),
     ...(state.catalogSelections.presentations ? { presentation: state.catalogSelections.presentations } : state.picked.size === 0 && base?.presentation ? { presentation: base.presentation } : {}),
     ...(visualStyles?.length ? { visualStyles } : {}),
+    ...(deviceLayout && (state.picked.size === 0 || chosenLayout || hasDeviceSettings) ? { deviceLayout } : {}),
   }))
   await run(async () => {
     const generated = await state.t.call<Any>('candidates.generate', {
@@ -347,6 +401,7 @@ async function generate(useDefault = false) {
     })
     state.picked.clear()
     state.catalogSelections = {}
+    state.deviceSettings = {}
     state.compare.clear()
     state.round = generated.round
     state.pageId = generated.candidates[0]?.pageId ?? state.pageId
@@ -421,7 +476,8 @@ function board() {
     h('div', { class: 'stage-bar board-toolbar' }, h('span', { class: 'title' }, t('Compare options')), h('div', { class: 'spacer' }),
       h('button', { class: 'btn small', disabled: picked.length < 2, onclick: () => mixModal(picked) }, t('Mix options')),
       h('button', { class: 'btn small', onclick: () => generate(true) }, t('Regenerate')),
-      h('button', { class: 'btn small', onclick: () => setView('directions') }, t('Browse styles'))),
+      h('button', { class: 'btn small', onclick: () => { state.dimension = 'deviceLayouts'; void setView('directions') } }, t('Device layouts')),
+      h('button', { class: 'btn small', onclick: () => { state.dimension = 'styles'; void setView('directions') } }, t('Browse styles'))),
     h('div', { class: 'board' }, list.map((p) => {
       const meta = p.preview.candidate
       const art = state.catalog?.art
@@ -452,9 +508,15 @@ function board() {
             [t('Art direction'), names(art?.artDirections, meta.combo.artDirection)],
             [t('Composition'), names(art?.compositions, meta.combo.composition)],
             [t('Presentation'), names(art?.presentations, meta.combo.presentation)],
+            [t('Device layout'), meta.deviceLayout?.effective === 'compact-gallery' ? t('Compact gallery')
+              : meta.deviceLayout?.effective === 'single' ? t('Single screen')
+                : meta.combo.deviceLayout ? names(art?.deviceLayouts, meta.combo.deviceLayout.id) : ''],
+            [t('Main screenshot'), state.project!.assets.find((asset: Any) => asset.id === meta.deviceLayout?.primaryAssetId)?.name ?? ''],
             [t('Screenshot display'), [...new Set((p.presentation ?? []).map((entry: Any) => modeName(entry.effective.screenMode ?? entry.effective.mode)))].join(' · ')],
             [t('Original file'), (p.presentation ?? []).every((entry: Any) => entry.protected) ? t('Protection on') : t('Some assets are unprotected')],
           ].flatMap(([key, value]) => value ? [h('dt', {}, key), h('dd', {}, value)] : [])),
+          meta.deviceLayout && meta.deviceLayout.minScreenSide < meta.deviceLayout.targetMinSide
+            ? h('p', { class: 'note warn' }, t('Smallest screen: {actual}px. Readability target: {target}px.', { actual: meta.deviceLayout.minScreenSide, target: meta.deviceLayout.targetMinSide })) : null,
           ...(meta.degraded ?? []).map((note: string) => h('p', { class: 'note warn' }, degradedText(note)))))
     })))
 }

@@ -31,6 +31,10 @@ Not for: generating pictures from a prompt, retouching/redrawing a screenshot, o
 5. Wait for the user to choose, mix, request changes, or explicitly delegate. `manage_candidates mix` can combine A's composition with C's direction, or change only visual styles. Show the revised option. Record a chat choice with `select`, `by:"user"` and `note` quoting the user. Record delegation with `by:"ai"` and `delegatedByUser` quoting the user. An assistant recommendation alone leaves export locked. Promote the confirmed page so its editable layers are reused. Use `compose_series` when more pages are required.
 6. In fast, save the clear or delegated visual system and build directly. In either path use `apply_operations` or `generate_layout` for targeted refinement, `render_preview` and `inspect_design` for review, then `validate_design` and `export_design`. Report the direction and reason, screenshot treatment, files and editable project path.
 
+## Multiple screenshots
+
+Compare the actual device arrangements using `deviceArrangement`. `list_art_directions` lists rendered layout examples. Use `deviceLayout` to change the arrangement, primary screenshot, relative size or spacing. Keep it when changing only the visual style. Mention reported readability limits and safe alternatives. Selecting a layout or viewing its authorized sample never grants an effect.
+
 ## Screenshot display (how a screenshot sits in its device)
 
 - `preserve` (complete, default): rounded screen, whole screenshot kept, nothing cut. `rectangle`: the original rectangle. `rounded`: real device corners cut into the screenshot.

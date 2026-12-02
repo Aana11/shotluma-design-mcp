@@ -46,6 +46,8 @@ Say **“Open ShotLuma Studio”** to compare and adjust the options in your bro
 
 ![Three real candidate previews of a fictional notes app](docs/media/workflow/comparison.jpg)
 
+The options above use an even row, an asymmetric main screen, and a floating arrangement. In Studio, open **Device layouts** to change the arrangement, main screenshot, relative size or spacing while keeping the art direction. [Compare twelve real layouts](docs/media/workflow/devices-portrait.jpg) · [3:4 examples](docs/media/workflow/devices-3x4.jpg)
+
 Examples of visual styles: [Minimal](src/style/thumbnails/style-minimal.jpg), [Premium](src/style/thumbnails/style-premium.jpg), [Editorial](src/style/thumbnails/style-editorial.jpg), [Soft](src/style/thumbnails/style-soft.jpg), [Tech](src/style/thumbnails/style-tech.jpg), [Playful](src/style/thumbnails/style-playful.jpg), [Bold](src/style/thumbnails/style-bold.jpg). [Studio guide](docs/STUDIO.md) · [Workflow demo and test results](docs/ACCEPTANCE-0.5.md)
 
 ## Your screenshots stay real

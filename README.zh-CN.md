@@ -47,6 +47,8 @@
 
 ![用虚构笔记应用截图渲染的三张真实候选预览](docs/media/workflow/comparison.jpg)
 
+上方三案分别采用等距阵列、非对称主图和悬浮空间。在 Studio 打开 **设备布局**，可以保留艺术方向，单独调整摆放、主图、相对大小与间距。[十二种布局实渲染](docs/media/workflow/devices-portrait.jpg) · [3:4 画布示例](docs/media/workflow/devices-3x4.jpg)
+
 查看风格示例：[极简](src/style/thumbnails/style-minimal.jpg)、[高端质感](src/style/thumbnails/style-premium.jpg)、[编辑排版](src/style/thumbnails/style-editorial.jpg)、[柔和自然](src/style/thumbnails/style-soft.jpg)、[科技未来](src/style/thumbnails/style-tech.jpg)、[活力创意](src/style/thumbnails/style-playful.jpg)、[大胆视觉](src/style/thumbnails/style-bold.jpg)。[Studio 指南](docs/STUDIO.md) · [演示和测试结果](docs/ACCEPTANCE-0.5.md)
 
 ## 截图保持真实

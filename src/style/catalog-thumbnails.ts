@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const THUMBNAIL_DIMENSIONS = ['style', 'art', 'composition', 'presentation', 'layout'] as const
+export const THUMBNAIL_DIMENSIONS = ['style', 'art', 'composition', 'presentation', 'layout', 'device'] as const
 type Dimension = (typeof THUMBNAIL_DIMENSIONS)[number]
 
 export function thumbnailInfo(dimension: Dimension, id: string) {

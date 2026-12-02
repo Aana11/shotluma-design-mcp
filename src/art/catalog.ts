@@ -9,6 +9,7 @@
 import type { ArtDirectionId, CompositionId, PresentationId, VisualStyleId } from '../engine/schema.js'
 
 import { thumbnailInfo } from '../style/catalog-thumbnails.js'
+import { listDeviceLayouts } from './device-layout-catalog.js'
 
 export type ArtDirectionSpec = {
   id: ArtDirectionId
@@ -241,6 +242,7 @@ export function listArtDirections(input: { detail?: 'summary' | 'full' } = {}) {
       : { ...spec, ...thumbnailInfo('art', spec.id) })),
     compositions: Object.values(COMPOSITIONS).map((spec) => ({ ...spec, ...thumbnailInfo('composition', spec.id) })),
     presentations: Object.values(PRESENTATIONS).map((spec) => ({ ...spec, ...thumbnailInfo('presentation', spec.id) })),
+    deviceLayouts: listDeviceLayouts(),
     combining: [
       'Pick one art direction (optionally a secondaryArtDirection that adds its light/material, not its structure), one composition, one presentation, and 0–3 visual styles (empty = the saved visual system).',
       'Defaults: each art direction names a default composition and presentation; any other combination is valid.',

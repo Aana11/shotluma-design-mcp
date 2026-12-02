@@ -208,6 +208,41 @@ it('opens the bilingual comparison board, records a Studio choice and makes it r
       workflowStage: 'direction_confirmed', designDecisionSummary: { source: 'studio', pageId: selected.pageId, round: round.round },
       items: expect.arrayContaining([expect.objectContaining({ kind: 'select', author: 'user', pageId: selected.pageId, designRevision: feedback.designDecisionSummary.revision }), expect.objectContaining({ kind: 'continue' })]),
     })
+
+    await tab.getByRole('button', { name: 'Close', exact: true }).click()
+    await tab.getByRole('button', { name: 'Styles', exact: true }).click()
+    await tab.getByRole('button', { name: 'Device layouts', exact: true }).click()
+    await tab.getByRole('button', { name: 'View sample: Fan spread', exact: true }).click()
+    for (const name of ['Safe alternative', 'With separate permission']) {
+      await expect.poll(() => tab.getByRole('img', { name, exact: true }).evaluate((el: HTMLImageElement) => el.naturalHeight)).toBe(240)
+    }
+    await tab.getByRole('button', { name: 'Close', exact: true }).click()
+    await tab.getByRole('checkbox', { name: 'Center hero', exact: true }).check()
+    const main = await tab.getByRole('combobox', { name: 'Main screenshot' }).selectOption({ label: 'phone-stats.png' })
+    await tab.getByRole('spinbutton', { name: 'Relative main size' }).fill('1.85')
+    await tab.getByRole('spinbutton', { name: 'Screen gap (px)' }).fill('44')
+    await tab.getByRole('button', { name: 'Preview selection' }).click()
+    await tab.getByRole('region', { name: 'Compare options' }).waitFor()
+    const latest = async () => {
+      const { project } = await service.load(design.projectPath)
+      return project.pages.find((page) => page.preview?.candidate?.round === project.workflow?.round)!
+    }
+    const arranged = await latest()
+    expect(arranged.preview?.candidate?.combo).toMatchObject({
+      artDirection: selected.combo.artDirection, visualStyles: selected.combo.visualStyles,
+      deviceLayout: { id: 'center-hero', primaryAssetId: main[0], heroWeight: 1.85, gap: 44 },
+    })
+    await tab.getByRole('button', { name: 'Browse styles', exact: true }).click()
+    await tab.getByRole('checkbox', { name: 'Minimal', exact: true }).check()
+    await tab.getByRole('button', { name: 'Preview selection' }).click()
+    await tab.getByRole('region', { name: 'Compare options' }).waitFor()
+    const restyled = await latest()
+    expect(restyled.preview?.candidate?.combo).toMatchObject({
+      artDirection: selected.combo.artDirection, visualStyles: ['minimal'],
+      deviceLayout: arranged.preview?.candidate?.combo.deviceLayout,
+    })
+    const screens = (page: typeof arranged) => page.layers.flatMap((layer) => layer.type === 'device' ? [{ asset: layer.assetId, x: layer.x, y: layer.y, width: layer.width }] : [])
+    expect(screens(restyled)).toEqual(screens(arranged))
   } finally {
     await client.close()
     await mcp.close()

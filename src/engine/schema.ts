@@ -365,12 +365,53 @@ export type CompositionId = (typeof COMPOSITION_IDS)[number]
 export const PRESENTATION_IDS = ['device-hero', 'device-pair', 'frameless-card', 'card-stack', 'feature-callout', 'screen-sequence'] as const
 export type PresentationId = (typeof PRESENTATION_IDS)[number]
 
+export const DEVICE_LAYOUT_IDS = [
+  'linear-array', 'center-hero', 'staggered', 'asymmetric', 'floating-depth', 'triangular',
+  'freeform', 'diagonal-flow', 'fan-spread', 'layered-stack', 'isometric', 'feature-closeup',
+] as const
+export type DeviceLayoutId = (typeof DEVICE_LAYOUT_IDS)[number]
+
+const deviceLayoutRegion = Crop.refine((rect) => rect.x + rect.width <= 1 && rect.y + rect.height <= 1, 'The rectangle must fit inside the unit square.')
+export const DeviceLayout = z.object({
+  id: z.enum(DEVICE_LAYOUT_IDS),
+  primaryAssetId: Id.optional(),
+  heroWeight: z.number().min(0.75).max(2.5).optional().describe('Relative linear size of the main screen versus a supporting screen.'),
+  gap: z.number().min(0).max(2000).optional().describe('Preferred clearance in canvas pixels between screen boxes.'),
+  minSide: z.number().positive().max(4000).optional().describe('Preferred shortest visible screen edge in canvas pixels. Reports a shortfall when it cannot fit.'),
+  frame: z.enum(DEVICE_FRAMES).optional(),
+  inverted: z.boolean().optional().describe('Invert the triangle.'),
+  region: deviceLayoutRegion.optional().describe('Preferred product region normalized to the safe product area.'),
+  anchors: z.array(z.object({
+    assetId: Id,
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    weight: z.number().min(0.5).max(2.5).optional(),
+  })).max(100).optional().describe('Freeform centers in the usable product region.'),
+  detailCrop: deviceLayoutRegion.optional().describe('Feature inset crop in source-image coordinates. Requires the crop grant for protected assets.'),
+})
+export type DeviceLayout = z.infer<typeof DeviceLayout>
+
+export const DeviceLayoutReport = z.object({
+  requested: z.enum(DEVICE_LAYOUT_IDS),
+  effective: z.union([z.enum(DEVICE_LAYOUT_IDS), z.enum(['single', 'compact-gallery'])]),
+  primaryAssetId: Id,
+  screenCount: z.number().int().positive(),
+  minScreenSide: z.number().nonnegative(),
+  targetMinSide: z.number().positive(),
+  gap: z.number().nonnegative(),
+  effects: z.array(z.enum(['rotation', 'occlusion', 'perspective', 'crop'])),
+  missingPermissions: z.array(z.enum(['rotation', 'occlusion', 'perspective', 'crop'])),
+  detailInset: z.boolean(),
+})
+export type DeviceLayoutReport = z.infer<typeof DeviceLayoutReport>
+
 export const ArtCombo = z.object({
   visualStyles: z.array(z.enum(VISUAL_STYLE_IDS)).max(3).default([]).describe('Look (palette/type character). Empty = taken from the saved visual system.'),
   composition: z.enum(COMPOSITION_IDS),
   artDirection: z.enum(ART_DIRECTION_IDS),
   secondaryArtDirection: z.enum(ART_DIRECTION_IDS).optional().describe('Optional second expression mixed in (its light/material/type traits, not its structure).'),
   presentation: z.enum(PRESENTATION_IDS),
+  deviceLayout: DeviceLayout.optional(),
 })
 export type ArtCombo = z.infer<typeof ArtCombo>
 
@@ -397,6 +438,7 @@ const DesignWorkflow = z.object({
 export const CandidateMeta = z.object({
   round: Id.describe('Candidate round: candidates generated together for one decision.'),
   combo: ArtCombo,
+  deviceLayout: DeviceLayoutReport.optional(),
   rationale: z.string().max(600).optional(),
   status: z.enum(['proposed', 'selected', 'rejected']).default('proposed'),
   createdBy: z.enum(['ai', 'user', 'studio']).default('ai'),
@@ -545,6 +587,7 @@ export const VisualSystem = z.object({
     artDirection: z.enum(ART_DIRECTION_IDS).optional(),
     secondaryArtDirection: z.enum(ART_DIRECTION_IDS).optional(),
     presentation: z.enum(PRESENTATION_IDS).optional(),
+    deviceLayout: DeviceLayout.optional(),
     notes: z.string().max(600).optional(),
   }).optional().describe('v2. The agreed art-direction combination, reused by later pages of the series.'),
   screenDisplayPreference: ScreenDisplayChoice.optional().describe('v2. Project-wide screen display preference, inherited by pages and devices without their own choice. Separate from device.screenDisplay (a generator hint kept for 0.3 compatibility).'),

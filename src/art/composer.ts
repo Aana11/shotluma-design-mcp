@@ -20,6 +20,9 @@ import { fromHsl, mix, toHsl, withAlpha } from '../engine/color.js'
 import { deviceGeometry, type Rect } from '../engine/geometry.js'
 import type { ArtCombo, ArtDirectionId, DeviceLayer, GrantableEffect, ScreenDisplay } from '../engine/schema.js'
 import type { FontSet } from './fonts.js'
+import { planDevices, type DevicePlan } from './multi-device.js'
+import { defaultDeviceLayout } from './device-layout-catalog.js'
+import { DesignError } from '../errors.js'
 import type { Palette } from './palette.js'
 import { VISUAL_STYLES } from '../style/visual-styles.js'
 
@@ -47,6 +50,7 @@ export type ComposeResult = {
   notes: string[]
   degraded: string[]
   productRects: Rect[]
+  devicePlan?: DevicePlan
 }
 
 type L = Record<string, unknown>
@@ -174,7 +178,7 @@ function skeleton(composition: ArtCombo['composition'], W: number, H: number, m:
 // Product placement (presentation)
 // ---------------------------------------------------------------------------
 
-type Product = { rect: Rect; layer: L; kind: 'device' | 'image' }
+type Product = { rect: Rect; bounds?: Rect; layer: L; kind: 'device' | 'image' }
 
 function frameFor(aspect: number): DeviceLayer['frame'] {
   if (aspect < 0.62) return 'phone'
@@ -260,6 +264,7 @@ type Ctx = {
   text: L[]
   front: L[]
   products: Product[]
+  devicePlan?: DevicePlan
   notes: string[]
   degraded: string[]
   background: Record<string, unknown>
@@ -304,11 +309,15 @@ function addText(ctx: Ctx): void {
     blocks.push({ type: 'text', name: 'eyebrow', text: text.eyebrow, x: r1(rect.x), y: r1(y), width: r1(rect.width), style: { fontFamily: typo.eyebrowFont ?? typo.bodyFont, fontSize: size, fontWeight: 700, color: typo.eyebrowColor, align, letterSpacing: r1(size * 0.18), textTransform: 'uppercase', lineHeight: 1.2 } })
     y += size * 1.9
   }
-  const subSize = Math.round(clamp(u * 0.034 * Math.min(1.15, typo.scale), 13, 90))
-  const subReserve = text.subheadline ? subSize * 1.4 * 2 + u * 0.02 : 0
+  const subWidth = Math.min(rect.width, u * 1.1)
+  const preferredSubSize = Math.round(clamp(u * 0.034 * Math.min(1.15, typo.scale), 13, 90))
+  const subFit = text.subheadline && ctx.devicePlan ? fitFont(text.subheadline, subWidth, rect.height * 0.4, {
+    max: preferredSubSize, min: Math.min(preferredSubSize, 12), lineHeight: 1.38, factor: 0.63,
+  }) : { size: preferredSubSize, lines: 2 }
+  const subReserve = text.subheadline ? subFit.size * 1.4 * subFit.lines + u * (ctx.devicePlan ? 0.034 : 0.02) : 0
   const latinFactor = typo.upper ? 0.7 : typo.weight >= 800 ? 0.6 : 0.56
   const fit = fitFont(headline, rect.width, Math.max(u * 0.08, rect.y + rect.height - y - subReserve), {
-    max: u * 0.11 * typo.scale, min: u * 0.045, lineHeight: typo.lineHeight, factor: latinFactor, trackingEm: typo.trackingEm,
+    max: u * 0.11 * typo.scale, min: u * (ctx.devicePlan ? 0.023 : 0.045), lineHeight: typo.lineHeight, factor: latinFactor, trackingEm: typo.trackingEm,
   })
   const head: L = {
     type: 'text', name: 'headline', text: headline, x: r1(rect.x), y: r1(y), width: r1(rect.width),
@@ -326,24 +335,25 @@ function addText(ctx: Ctx): void {
   blocks.push(head)
   y += fit.lines * fit.size * typo.lineHeight + u * 0.022
   if (text.subheadline) {
-    blocks.push({ type: 'text', name: 'subheadline', text: text.subheadline, x: r1(rect.x), y: r1(y), width: r1(Math.min(rect.width, u * 1.1)), style: { fontFamily: typo.bodyFont, fontSize: subSize, fontWeight: typo.bodyWeight, color: typo.subColor, align, lineHeight: 1.38 } })
-    if (align === 'center') blocks[blocks.length - 1]!['x'] = r1(rect.x + (rect.width - Math.min(rect.width, u * 1.1)) / 2)
+    const x = align === 'center' ? rect.x + (rect.width - subWidth) / 2 : rect.x
+    blocks.push({ type: 'text', name: 'subheadline', text: text.subheadline, x: r1(x), y: r1(y), width: r1(subWidth), style: { fontFamily: typo.bodyFont, fontSize: subFit.size, fontWeight: typo.bodyWeight, color: typo.subColor, align, lineHeight: 1.38 } })
   }
   ctx.text.push(...blocks)
 }
 
-function placeProducts(ctx: Ctx, heroOverride?: Rect): void {
+function placeProducts(ctx: Ctx): void {
   const { req, sk } = ctx
-  const hero = heroOverride ?? sk.hero
+  const hero = sk.hero
   const items = req.items
   const presentation = req.combo.presentation
   const index = req.series ? req.series.index % Math.max(1, items.length) : 0
+  const frame = (item: ComposeItem) => req.combo.deviceLayout?.frame ?? frameFor(item.aspect)
   const device = (item: ComposeItem, rect: Rect, extra: L = {}): Product => ({
     kind: 'device', rect,
-    layer: { type: 'device', name: 'product', frame: frameFor(item.aspect), assetId: item.assetId, x: r1(rect.x), y: r1(rect.y), width: r1(rect.width), frameOptions: { color: ctx.frameColor }, ...(ctx.deviceShadows.length > 0 ? { shadows: ctx.deviceShadows } : {}), ...extra },
+    layer: { type: 'device', name: 'product', frame: frame(item), assetId: item.assetId, x: r1(rect.x), y: r1(rect.y), width: r1(rect.width), frameOptions: { color: ctx.frameColor }, ...(ctx.deviceShadows.length > 0 ? { shadows: ctx.deviceShadows } : {}), ...extra },
   })
   const cardRadius = (item: ComposeItem, rect: Rect) => {
-    if (req.keepAllScreens) return 0
+    if (usesPlanner(req) || req.keepAllScreens) return 0
     const wanted = Math.min(rect.width, rect.height) * 0.045
     if (!item.protected || item.grants.includes('cornerRadius')) return r1(wanted)
     return r1(Math.min(wanted, Math.min(rect.width, rect.height) * 0.03))
@@ -353,33 +363,44 @@ function placeProducts(ctx: Ctx, heroOverride?: Rect): void {
     layer: { type: 'image', name: 'product card', assetId: item.assetId, x: r1(rect.x), y: r1(rect.y), width: r1(rect.width), fit: 'contain', cornerRadius: cardRadius(item, rect), border: { width: r1(Math.max(2, ctx.u * 0.006)), color: ctx.pal.dark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.9)' }, ...(ctx.deviceShadows.length > 0 ? { shadows: ctx.deviceShadows } : {}), ...extra },
   })
   const first = items[index] ?? items[0]!
-  if (req.keepAllScreens && (items.length > 1 || req.display !== 'preserve' && (presentation === 'card-stack' || presentation === 'frameless-card'))) {
-    const cards = (presentation === 'card-stack' || presentation === 'frameless-card') && req.display === 'preserve'
-    const fit = (item: ComposeItem, box: Rect) => cards ? fitCard(item.aspect, box) : fitDevice(frameFor(item.aspect), item.aspect, box, req.display)
-    const gap = Math.min(ctx.u * 0.035, hero.width / (items.length * 2), hero.height / (items.length * 2))
-    // Choose the grid that gives the smallest screen the most room. Center the last row.
-    const grids = items.map((_, i) => {
-      const columns = i + 1
-      const rows = Math.ceil(items.length / columns)
-      const width = (hero.width - (columns - 1) * gap) / columns
-      const height = (hero.height - (rows - 1) * gap) / rows
-      const rects = items.map((item, j) => {
-        const row = Math.floor(j / columns)
-        const inRow = Math.min(columns, items.length - row * columns)
-        const x = hero.x + (columns - inRow) * (width + gap) / 2 + (j % columns) * (width + gap)
-        const y = hero.y + row * (height + gap)
-        return fit(item, { x, y, width, height })
-      })
-      return { rects, minArea: Math.min(...rects.map((rect) => rect.width * rect.height)) }
+  if (usesPlanner(req)) {
+    const layout = req.combo.deviceLayout ?? { id: defaultDeviceLayout(req.combo) }
+    const cards = !layout.frame && (presentation === 'card-stack' || presentation === 'frameless-card') && req.display === 'preserve'
+    const primary = items.find((item) => item.assetId === layout.primaryAssetId) ?? first
+    const plan = planDevices({
+      area: hero, shortEdge: ctx.u, detailAspect: primary.aspect, layout,
+      items: items.map((item) => {
+        if (cards) return { ...item, screenPerWidth: Math.min(1, 1 / item.aspect) }
+        const geometry = deviceGeometry(frame(item), 1000, item.aspect, { screenDisplay: req.display })
+        return { ...item, aspect: 1000 / geometry.height, screenPerWidth: Math.min(geometry.screen.width, geometry.screen.height) / 1000 }
+      }),
     })
-    const largest = grids.reduce((best, grid) => grid.minArea > best.minArea ? grid : best)
-    const lineup = grids.at(-1)!
-    const useLineup = req.combo.composition === 'hero-center' && items.length <= 3 && lineup.minArea >= largest.minArea * 0.8
-    const { rects } = useLineup ? lineup : largest
-    items.forEach((item, i) => ctx.products.push(cards ? card(item, rects[i]!) : device(item, rects[i]!)))
-    ctx.degraded.push(items.length > 1
-      ? 'All supplied screenshots are kept upright and separate. The single-screen, stacked or tilted treatment is adapted to fit the whole set.'
-      : 'A framed device is used to show the requested screen display mode.')
+    if (!plan.placements.length || plan.placements.some(({ rect }) => rect.width < 1 || rect.height < 1)) {
+      throw new DesignError('DEVICE_LAYOUT_CANNOT_FIT', 'There is no room to place every screenshot. Increase the canvas or reduce the reserved area or spacing.')
+    }
+    ctx.devicePlan = plan
+    ctx.notes.push(...plan.notes)
+    const fallback = {
+      rotation: 'Screens follow the fan arc upright. Tilting protected screenshots requires rotation permission.',
+      occlusion: 'Screens form a stepped stack with space between them. Overlapping protected screenshots requires occlusion permission.',
+      perspective: 'Screens are staggered on depth planes and face forward. Tilting in 3D requires perspective permission.',
+      crop: 'The main screen is enlarged and kept complete. A cropped detail inset requires crop permission for that screenshot.',
+    }
+    ctx.degraded.push(...plan.report.missingPermissions.map((effect) => fallback[effect]))
+    for (const placed of plan.placements) {
+      const item = items.find((value) => value.assetId === placed.assetId)!
+      const extra = {
+        ...(placed.rotation ? { rotation: placed.rotation } : {}),
+        ...(placed.perspective ? { perspective: placed.perspective } : {}),
+        ...(placed.crop ? { crop: placed.crop, name: 'feature detail' } : {}),
+      }
+      const product = cards || placed.crop ? card(item, placed.rect, extra) : device(item, placed.rect, extra)
+      // Paint these separately below all devices. A front device's drop shadow can otherwise
+      // cover a screen even when the two physical frames have a visible gap.
+      delete product.layer['shadows']
+      product.bounds = placed.bounds
+      ctx.products.push(product)
+    }
     return
   }
   switch (presentation) {
@@ -454,7 +475,7 @@ function textRect(layer: L): Rect {
 
 function keepOutOf(ctx: Ctx): Rect[] {
   return [
-    ...ctx.products.map((p) => grow(p.rect, ctx.u * 0.03)),
+    ...ctx.products.map((p) => grow(p.bounds ?? p.rect, ctx.u * 0.04)),
     ...ctx.text.filter((layer) => layer['name'] !== 'outline echo').map((layer) => grow(textRect(layer), ctx.u * 0.01)),
   ]
 }
@@ -554,7 +575,7 @@ const DIRECTIONS: Record<ArtDirectionId, Direction> = {
       ctx.back.push({ type: 'text', name: 'outline echo', text: word, x: r1(ctx.m), y: r1(H - ctx.m - giant.size * 0.92), width: r1(W - 2 * ctx.m), style: { fontFamily: req.fonts.display, fontSize: giant.size, fontWeight: 900, color: 'transparent', lineHeight: 0.9, letterSpacing: r1(-giant.size * 0.03), stroke: { width: r1(Math.max(1.5, u * 0.003)), color: withAlpha(pal.text, 0.3) } } })
       const ruleY = Math.min(sk.title.y + sk.title.height + u * 0.01, p.y - u * 0.04)
       ctx.back.push({ type: 'shape', name: 'rule', shape: 'rect', x: r1(ctx.m), y: r1(ruleY), width: r1((p.x > W / 2 ? p.x - u * 0.05 : W - ctx.m) - ctx.m), height: r1(Math.max(2, u * 0.003)), fill: pal.text })
-      if (sk.aux) {
+      if (sk.aux && !ctx.devicePlan) {
         const size = Math.round(u * 0.03)
         // Editorial structure: the supporting line moves into the side column under the index.
         const sub = ctx.text.find((layer) => layer['name'] === 'subheadline')
@@ -597,15 +618,16 @@ const DIRECTIONS: Record<ArtDirectionId, Direction> = {
         { type: 'shape', name: 'plinth top', shape: 'ellipse', x: r1(c.x - plinthW / 2), y: r1(top), width: r1(plinthW), height: r1(capH), fill: { type: 'linear', angle: 180, stops: [{ color: mix(lit, '#ffffff', 0.25), at: 0 }, { color: lit, at: 1 }] }, stroke: { width: r1(Math.max(1, u * 0.0015)), color: withAlpha(pal.dark ? '#ffffff' : '#000000', 0.08) } },
         { type: 'shape', name: 'contact shadow', shape: 'ellipse', x: r1(c.x - p.width * 0.46), y: r1(p.y + p.height - capH * 0.18), width: r1(p.width * 0.92), height: r1(capH * 0.3), fill: 'rgba(0,0,0,0.45)', blur: r1(u * 0.012) },
       )
-      if (req.items.every((item) => !item.protected || item.grants.includes('perspective'))) {
-        ctx.products.forEach((product) => { if (product.kind === 'device') product.layer['perspective'] = { rotateY: -14, rotateX: 4, distance: r1(p.height * 2.6) } })
-      } else ctx.degraded.push('Three-quarter turn skipped: perspective on a protected screenshot needs the user\'s permission.')
+      if (!ctx.devicePlan) {
+        if (ctx.has('perspective')) ctx.products.forEach((product) => { if (product.kind === 'device') product.layer['perspective'] = { rotateY: -14, rotateX: 4, distance: r1(p.height * 2.6) } })
+        else ctx.degraded.push('Three-quarter turn skipped: perspective on a protected screenshot needs the user\'s permission.')
+      }
     },
   },
   'feature-focus': {
     prepare(ctx) {
       const { pal, sk, W, u } = ctx
-      const labelled = !ctx.req.keepAllScreens && (ctx.req.text.features ?? []).filter(Boolean).length > 0
+      const labelled = !usesPlanner(ctx.req) && !ctx.req.keepAllScreens && (ctx.req.text.features ?? []).filter(Boolean).length > 0
       if (labelled && !sk.aux) {
         // Leave a callout column beside the product.
         const share = W > ctx.H * 1.15 ? 0.5 : 0.66
@@ -628,7 +650,7 @@ const DIRECTIONS: Record<ArtDirectionId, Direction> = {
       const c = center(p)
       ctx.background = { type: 'solid', color: pal.bg, pattern: { kind: 'dots', color: withAlpha(pal.text, 0.07), size: r1(u * 0.04) } }
       ctx.back.push({ type: 'shape', name: 'spotlight', shape: 'ellipse', x: r1(c.x - p.width * 1.0), y: r1(c.y - p.height * 0.55), width: r1(p.width * 2), height: r1(p.height * 1.1), fill: { type: 'radial', cx: 0.5, cy: 0.5, stops: [{ color: withAlpha(pal.accent, 0.28), at: 0 }, { color: withAlpha(pal.accent, 0), at: 1 }] }, blur: r1(u * 0.04) })
-      if (req.keepAllScreens) return
+      if (req.keepAllScreens || ctx.devicePlan) return
       const features = (req.text.features ?? []).filter(Boolean).slice(0, 3)
       if (features.length === 0) {
         ctx.notes.push('Feature callouts need short labels (text.features); none were given, so only the spotlight is used.')
@@ -741,8 +763,10 @@ const DIRECTIONS: Record<ArtDirectionId, Direction> = {
       ctx.back.push({ type: 'shape', name: 'iridescent glow', shape: 'ellipse', x: r1(c.x - p.width * 0.95), y: r1(c.y - p.height * 0.48), width: r1(p.width * 1.9), height: r1(p.height * 0.96), fill: { type: 'conic', angle: 30, cx: 0.5, cy: 0.5, stops: [{ color: pal.accent, at: 0 }, { color: pal.accent2, at: 0.33 }, { color: pal.glow, at: 0.66 }, { color: pal.accent, at: 1 }] }, blur: r1(u * 0.09), opacity: 0.55, blendMode: 'screen' })
       ctx.back.push({ type: 'shape', name: 'glass plane', shape: 'rect', x: r1(p.x - p.width * 0.28), y: r1(p.y + p.height * 0.1), width: r1(p.width * 1.56), height: r1(p.height * 0.7), cornerRadius: r1(u * 0.04), fill: 'rgba(255,255,255,0.05)', backdropBlur: r1(u * 0.02), stroke: { width: r1(Math.max(1, u * 0.0018)), color: 'rgba(255,255,255,0.22)' } })
       ctx.back.push({ type: 'path', name: 'light line', x: r1(-W * 0.1), y: r1(H * 0.18), width: r1(W * 1.2), height: r1(H * 0.5), d: 'M0 100 L100 0', stroke: { width: r1(Math.max(1.5, u * 0.0022)), color: withAlpha(pal.glow, 0.6) }, blur: 1, blendMode: 'plus-lighter' })
-      if (!ctx.req.items.every((item) => !item.protected || item.grants.includes('perspective'))) ctx.degraded.push('Floating tilt skipped: perspective on a protected screenshot needs the user\'s permission.')
-      else ctx.products.forEach((product) => { if (product.kind === 'device') product.layer['perspective'] = { rotateX: 8, rotateY: -10, distance: r1(p.height * 2.8) } })
+      if (!ctx.devicePlan) {
+        if (ctx.has('perspective')) ctx.products.forEach((product) => { if (product.kind === 'device') product.layer['perspective'] = { rotateX: 8, rotateY: -10, distance: r1(p.height * 2.8) } })
+        else ctx.degraded.push('Floating tilt skipped: perspective on a protected screenshot needs the user\'s permission.')
+      }
     },
   },
   'neo-brutalism': {
@@ -780,8 +804,10 @@ const DIRECTIONS: Record<ArtDirectionId, Direction> = {
           placed += 1
         }
       }
-      if (!ctx.req.items.every((item) => !item.protected || item.grants.includes('rotation'))) ctx.degraded.push('Device kept upright: tilting a protected screenshot needs the user\'s rotation permission.')
-      else ctx.products.forEach((product) => { product.layer['rotation'] = -4 })
+      if (!ctx.devicePlan) {
+        if (ctx.has('rotation')) ctx.products.forEach((product) => { product.layer['rotation'] = -4 })
+        else ctx.degraded.push('Device kept upright: tilting a protected screenshot needs the user\'s rotation permission.')
+      }
     },
   },
   'continuous-story': {
@@ -844,6 +870,56 @@ const DIRECTIONS: Record<ArtDirectionId, Direction> = {
   },
 }
 
+function usesPlanner(req: ComposeRequest): boolean {
+  const isCard = req.combo.presentation === 'card-stack' || req.combo.presentation === 'frameless-card'
+  return Boolean(req.combo.deviceLayout || req.keepAllScreens && (req.items.length > 1 || isCard && req.display !== 'preserve'))
+}
+
+function reserveCopyAndDevices(ctx: Ctx, flip: boolean): void {
+  // A fixed copy zone keeps device positions stable when the user changes fonts or colors.
+  // The existing composition still chooses the title alignment and decorative structure.
+  const { W, H, m, sk } = ctx
+  if (W > H * 1.15) {
+    const width = W * 0.30
+    const split = width + 2 * m
+    ctx.sk = {
+      ...sk,
+      title: { x: flip ? W - width - m : m, y: H * 0.16, width, height: H * 0.68 },
+      hero: { x: flip ? m : split, y: m, width: W - m - split, height: H - 2 * m },
+    }
+  } else {
+    ctx.sk = {
+      ...sk,
+      title: { x: m, y: m, width: W - 2 * m, height: H * 0.25 - m },
+      hero: { x: m, y: H * 0.28, width: W - 2 * m, height: H * 0.72 - m },
+    }
+  }
+}
+
+function addDeviceDepth(ctx: Ctx): void {
+  if (!ctx.devicePlan) return
+  const { effective } = ctx.devicePlan.report
+  const spatial = effective === 'floating-depth' || effective === 'isometric' || effective === 'layered-stack'
+  for (const { rect: p } of ctx.products) {
+    const width = p.width * (spatial ? 1.10 : 0.82)
+    const height = Math.min(ctx.u * 0.072, p.height * 0.15)
+    ctx.back.push({
+      type: 'shape', name: 'device ground shadow', shape: 'ellipse',
+      x: p.x + (p.width - width) / 2, y: p.y + p.height - height * 0.14, width, height,
+      fill: ctx.pal.dark ? 'rgba(0,0,0,0.42)' : 'rgba(23,28,43,0.20)', blur: Math.min(ctx.u * 0.022, height * 0.38),
+    })
+    if (spatial) {
+      ctx.back.push({
+        type: 'shape', name: 'device depth plane', shape: 'rect',
+        x: p.x - p.width * 0.085, y: p.y + p.height * 0.10, width: p.width * 1.17, height: p.height * 0.82,
+        rotation: effective === 'isometric' ? -9 : 0,
+        cornerRadius: Math.min(30, p.width * 0.10),
+        fill: withAlpha(ctx.pal.accent, ctx.pal.dark ? 0.20 : 0.14),
+      })
+    }
+  }
+}
+
 export function compose(req: ComposeRequest): ComposeResult {
   const W = req.width
   const H = req.height
@@ -874,8 +950,9 @@ export function compose(req: ComposeRequest): ComposeResult {
     const { headlineWeight, headlineScale } = VISUAL_STYLES[req.combo.visualStyles[0]].parameters
     ctx.typo = { ...ctx.typo, weight: clamp(ctx.typo.weight, ...headlineWeight), scale: clamp(ctx.typo.scale * 0.11, ...headlineScale) / 0.11 }
   }
+  if (usesPlanner(req)) reserveCopyAndDevices(ctx, flip)
   placeProducts(ctx)
-  const featureCopy = req.keepAllScreens ? (req.text.features ?? []).filter(Boolean).join(' · ') : ''
+  const featureCopy = req.keepAllScreens || ctx.devicePlan ? (req.text.features ?? []).filter(Boolean).join(' · ') : ''
   if (featureCopy) ctx.req = { ...req, text: { ...req.text, subheadline: [req.text.subheadline, featureCopy].filter(Boolean).join('\n') } }
   addText(ctx)
   primary.atmosphere(ctx)
@@ -886,10 +963,11 @@ export function compose(req: ComposeRequest): ComposeResult {
     ctx.back.push(...secondary.back.filter((layer) => layer['name'] !== 'outline echo' && layer['name'] !== 'color block'))
     if (secondary.background['pattern'] && !ctx.background['pattern']) ctx.background = { ...ctx.background, pattern: secondary.background['pattern'] }
   }
+  addDeviceDepth(ctx)
   // Frosted glass (backdrop-filter) under a product changes how Chromium rasterizes the screenshot
   // above it, so the export gate would refuse the page: glass behind a product keeps its tint and
   // rim but not its blur.
-  const zones = ctx.products.map((p) => grow(p.rect, ctx.u * 0.02))
+  const zones = ctx.products.map((p) => grow(p.bounds ?? p.rect, ctx.u * 0.04))
   for (const layer of ctx.back) {
     if (layer['backdropBlur'] === undefined) continue
     const rect = { x: Number(layer['x']), y: Number(layer['y']), width: Number(layer['width']), height: Number(layer['height']) }
@@ -898,10 +976,7 @@ export function compose(req: ComposeRequest): ComposeResult {
   // Integer placement keeps screenshots on whole pixels (crisper, exact fidelity checks).
   for (const product of ctx.products) {
     for (const key of ['x', 'y', 'width'] as const) product.layer[key] = Math.round(Number(product.layer[key]))
-    if (req.keepAllScreens && req.items.length > 1) {
-      delete product.layer['perspective']
-      delete product.layer['rotation']
-    }
+
   }
   return {
     background: ctx.background,
@@ -909,5 +984,6 @@ export function compose(req: ComposeRequest): ComposeResult {
     notes: ctx.notes,
     degraded: [...new Set(ctx.degraded)],
     productRects: ctx.products.map((p) => p.rect),
+    ...(ctx.devicePlan ? { devicePlan: ctx.devicePlan } : {}),
   }
 }

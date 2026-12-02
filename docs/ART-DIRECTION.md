@@ -38,6 +38,12 @@ Path layers (SVG path data, commands and numbers only), conic gradients, film gr
 2. Run `render_preview` to get real previews and a comparison sheet. Offer Studio and plain chat for choosing. A multi-screen interactive brief keeps every screenshot upright and separate. Use `manage_candidates mix` to combine A's composition with C's art direction or keep the composition and change the styles. Render mixed options before confirmation.
 3. Confirm the actual choice or explicit delegation, then promote that page and refine it. `compose_series` builds the remaining pages with that combination. Offset compositions alternate sides and `continuous-story` slices one panorama across the pages.
 
+### Multi-device arrangement
+
+The device arrangement is an additional control inside the composition. For example, pair an editorial art direction with a center hero, an asymmetric layout or a diagonal flow. The planner fits each screenshot proportionally, reserves copy space and places decorative depth behind the screens. `list_art_directions` lists the twelve device layouts, their rendered samples and safe alternatives.
+
+The comparison checks relative centers, horizontal and vertical groupings, and size hierarchy. Two arrangements with the same relative centers and sizes compare the same after moving or uniformly scaling the group. Explore can try another fitting arrangement when two inferred options are too close. Explicit layouts are reported as rendered. A constrained plan can report an undersized screen or use a compact gallery while keeping the full screenshot set.
+
 ### Art direction is never permission
 
 Expressions that would tilt, turn, crop, overlap or round a protected screenshot are used only when the user granted that effect for every screenshot involved. Otherwise the composer uses the upright, uncovered version and lists what it toned down in `degraded` (shown in Studio and returned by the tools).

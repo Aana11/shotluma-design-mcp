@@ -24,6 +24,8 @@ describe('interactive design work', () => {
     const generated = await service.generateCandidates({ project: dir, pageId: sourceId, text: { headline: 'Make room for ideas', subheadline: 'Keep your day in focus.' } })
     expect(generated.candidates).toHaveLength(3)
     expect(generated.differences.every((pair) => pair.distinct)).toBe(true)
+    expect(generated.differences.every((pair) => pair.deviceArrangement.distinct)).toBe(true)
+    expect(generated.candidates.map((option) => option.deviceLayout?.effective)).toEqual(['linear-array', 'asymmetric', 'floating-depth'])
     const selected = generated.candidates[1]!
     const firstPreview = await service.renderPreview({ project: dir })
     expect(firstPreview.result).toMatchObject({ workflowStage: 'awaiting_selection', requiresUserDecision: true, candidateCount: 3, studioRecommendation: { offer: true }, comparisonSheet: { pages: generated.activeCandidateIds } })

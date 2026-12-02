@@ -42,6 +42,12 @@ Also: resource `shotluma://guidelines` (design guide), resource `shotluma://visu
 - Catalog tools return neutral sample JPEGs via MCP `resources/read` at `shotluma://catalog/{dimension}/{id}`. Studio shows the same sample renders. Use `set_screen_display` to capture display preferences and record any protected edit permission separately.
 - `open_studio` reports the listener and browser launcher separately, returns the authenticated local URL and project ID, and supplies a manual link or chat fallback. When the user says “Continue” in chat, read `get_studio_feedback` and resolve handled notes. [Studio guide](STUDIO.md)
 
+### Multi-device input
+
+Pass `combos[].deviceLayout` to `generate_candidates` or `combo.deviceLayout` to `compose_series`. For example, `{ "id": "asymmetric", "primaryAssetId": "as_notes", "heroWeight": 1.65, "gap": 36, "minSide": 160, "frame": "thin" }`. `region` is normalized to the product area after reserving copy. `freeform` accepts `anchors` with `assetId`, `x`, `y` and optional `weight`. `detailCrop` uses normalized source coordinates. Parameters describe placement. Permissions come from the project's asset grants.
+
+`manage_candidates mix` accepts a device layout ID, a candidate ID or a full layout object. You can keep `deviceLayout` unchanged while changing `visualStyles`, or keep the art direction and choose a different arrangement. Candidate results include requested and effective layouts, the main screenshot, smallest screen size, and applied or missing effects. The `deviceArrangement` comparison reports normalized geometry alongside the broader visual comparison. See the `deviceLayouts` catalog and `shotluma://catalog/device/{id}` for rendered examples.
+
 ## Example prompt
 
 > 使用 `~/work/shots` 目录中的三张应用截图，制作一张 1080×1920 的极简产品宣传图。自行设计构图、字体、背景及装饰，保留截图中的全部文字和 UI，不裁剪、不拉伸、不重新绘制截图。先生成预览并检查布局，修正问题后导出 PNG，同时保存可重新编辑的设计工程。
