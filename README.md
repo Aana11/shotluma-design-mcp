@@ -4,9 +4,9 @@
 
 # ShotLuma Design
 
-### Your AI designs. Your screenshots stay real.
+### Turn real app screenshots into beautiful marketing graphics.
 
-Turn app screenshots into App Store images, product intros, device mockups, social posts and launch banners, just by asking your AI assistant. Everything runs on your computer, every design stays editable, and your screenshots are never redrawn.
+Create App Store images, device mockups and launch graphics without redrawing your app. ShotLuma runs on your computer and keeps every design editable.
 
 [![npm](https://img.shields.io/npm/v/shotluma-design-mcp?label=npm&color=FF6A2B)](https://www.npmjs.com/package/shotluma-design-mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -14,13 +14,26 @@ Turn app screenshots into App Store images, product intros, device mockups, soci
 [![CI](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml)
 [![ShotLuma Design score on Glama](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp)
 
-[中文说明](README.zh-CN.md) · [Install with AI](INSTALL.md) · [Gallery](examples/gallery/README.md) · [Compatibility](docs/COMPATIBILITY.md) · [Reference](docs/REFERENCE.md)
+[中文说明](README.zh-CN.md) · [Website](https://aana11.github.io/shotluma-design-mcp/) · [Install with AI](INSTALL.md) · [Gallery](https://aana11.github.io/shotluma-design-mcp/#gallery) · [Compatibility](docs/COMPATIBILITY.md) · [Reference](docs/REFERENCE.md)
 
-<img src="docs/media/hero.jpg" alt="Three designs made by ShotLuma from real app screenshots: an App Store page, a dark premium page and a playful story" width="100%">
+<img src="docs/media/launch/social-preview.png" alt="ShotLuma Design launch artwork with two original app screens" width="100%">
 
-<sub>The hero and product gallery are rendered from unmodified screenshots of the 番迹 app. The workflow and style examples use fictional apps. No image model was used. <a href="ASSET_LICENSES.md#fanji-readme-images">Image terms</a></sub>
+<sub>ShotLuma export using fictional Focus Flow screenshots. <a href="marketing/screenshots/README.md">Six layouts and full-size PNGs</a> · <a href="https://aana11.github.io/shotluma-design-mcp/#studio">Watch the 23-second Studio recording</a></sub>
 
 </div>
+
+## Quick start
+
+Use Node.js 20.10 or newer and a Chromium-based browser. To connect ShotLuma directly to Codex CLI:
+
+```bash
+npx -y shotluma-design-mcp@0.5.0 setup
+codex mcp add shotluma-design -- npx -y shotluma-design-mcp@0.5.0 serve
+```
+
+Start a new conversation and ask for a few designs using your own screenshots. For the plugin or another client, see [installation options](docs/INSTALL-CLIENTS.md). Use one connection method per client.
+
+[Compare the original screenshot and export](https://aana11.github.io/shotluma-design-mcp/#proof-title) · [Star ShotLuma on GitHub](https://github.com/Aana11/shotluma-design-mcp) if it helps with your next launch.
 
 ## What it does
 
@@ -37,7 +50,7 @@ It works with **Claude Code, Codex, ZCode, DeepSeek Harness, Cursor, OpenCode, V
 
 ## Compare design options before export
 
-The interactive workflow is on `main` for the upcoming 0.5.0 release.
+The interactive workflow ships in [0.5.0](https://github.com/Aana11/shotluma-design-mcp/releases/tag/v0.5.0).
 
 > Make a portrait promo with all three screenshots in one image.
 

@@ -4,10 +4,9 @@
 
 # ShotLuma Design
 
-### Your AI designs. Your screenshots stay real.
-### AI 负责设计，截图保持真实。
+### 用真实的 App 截图制作精美宣传图。
 
-只要对 AI 助手说一句话，就能把 App 截图做成应用商店宣传图、产品介绍图、设备样机、社交媒体图片和发布横幅。全部在你自己的电脑上运行，设计始终可再编辑，截图永远不会被重新绘制。
+制作应用商店图、设备样机和发布海报，原有界面无需重绘。ShotLuma 在你的电脑上运行，每份设计都可以继续编辑。
 
 [![npm](https://img.shields.io/npm/v/shotluma-design-mcp?label=npm&color=FF6A2B)](https://www.npmjs.com/package/shotluma-design-mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -15,13 +14,26 @@
 [![CI](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml)
 [![ShotLuma Design 的 Glama 评分](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp)
 
-[English](README.md) · [让 AI 帮你安装](INSTALL.md) · [案例库](examples/gallery/README.md) · [兼容性](docs/COMPATIBILITY.md) · [参考文档](docs/REFERENCE.md)
+[English](README.md) · [官网](https://aana11.github.io/shotluma-design-mcp/zh/) · [让 AI 帮你安装](INSTALL.md) · [案例库](https://aana11.github.io/shotluma-design-mcp/zh/#gallery) · [兼容性](docs/COMPATIBILITY.md) · [参考文档](docs/REFERENCE.md)
 
-<img src="docs/media/hero.jpg" alt="ShotLuma 用真实 App 截图制作的三张设计：应用商店页、暗色高级页、活泼快拍" width="100%">
+<img src="docs/media/launch/social-preview.png" alt="使用两个原始应用界面的 ShotLuma Design 发布宣传图" width="100%">
 
-<sub>首页主图和产品案例使用未经修改的番迹 App 截图，交互流程和风格示例使用虚构应用截图，均由 ShotLuma 渲染。<a href="ASSET_LICENSES.md#fanji-readme-images">图片使用条款</a></sub>
+<sub>ShotLuma 使用虚构应用 Focus Flow 的原始截图导出。<a href="marketing/screenshots/README.md">六种构图与完整尺寸 PNG</a> · <a href="https://aana11.github.io/shotluma-design-mcp/zh/#studio">观看 23 秒 Studio 实录</a></sub>
 
 </div>
+
+## 快速上手
+
+需要 Node.js 20.10 或更高版本，以及 Chromium 系浏览器。通过命令行直接接入 Codex：
+
+```bash
+npx -y shotluma-design-mcp@0.5.0 setup
+codex mcp add shotluma-design -- npx -y shotluma-design-mcp@0.5.0 serve
+```
+
+打开新会话，让助手用你的截图生成几套宣传图。安装插件或接入其他客户端可查看[安装方式](docs/INSTALL-CLIENTS.md)。每个客户端选择一种接入方式即可。
+
+[对比原始截图与导出图](https://aana11.github.io/shotluma-design-mcp/zh/#proof-title) · 如果它帮到了你的发布，[欢迎在 GitHub 加星](https://github.com/Aana11/shotluma-design-mcp)。
 
 ## 它能做什么
 
@@ -38,7 +50,7 @@
 
 ## 比较设计方案，再导出成品
 
-交互式工作流已在 `main` 开发分支实现，将随 0.5.0 发布。
+交互式工作流已随 [0.5.0](https://github.com/Aana11/shotluma-design-mcp/releases/tag/v0.5.0) 发布。
 
 > 帮我做一张竖屏宣传图，三张真机截图都放在同一张图里。
 

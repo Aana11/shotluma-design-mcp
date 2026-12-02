@@ -1,0 +1,120 @@
+{
+  "engine": {
+    "name": "shotluma-design-mcp",
+    "version": "0.5.0"
+  },
+  "recording": "Real Playwright viewport recording of the localhost Studio. Pointer marker added; no UI substituted.",
+  "durationSeconds": 23,
+  "options": [
+    {
+      "label": "A · Cinematic Hero",
+      "topology": "horizontal-array"
+    },
+    {
+      "label": "B · Typography Driven",
+      "topology": "asymmetric-1+2"
+    },
+    {
+      "label": "C · Organic Art",
+      "topology": "freeform"
+    }
+  ],
+  "selected": "B · Typography Driven",
+  "handoffSaved": true,
+  "exportReady": true,
+  "screens": [
+    {
+      "effective": {
+        "mode": "preserve",
+        "screenMode": "preserve",
+        "reason": "safe default: the whole screenshot is kept",
+        "cornerRadiusPx": 0,
+        "requestedCornerRadiusPx": 0,
+        "capped": false,
+        "cornerPixelsHidden": 0,
+        "percentHidden": 0
+      },
+      "alterations": {
+        "rotationDeg": 0,
+        "perspective": false,
+        "crop": false,
+        "covered": "no",
+        "opacity": 1,
+        "scale": 0.41,
+        "resampling": "downscaled"
+      },
+      "integrity": {
+        "fileExists": true,
+        "sha256Match": true
+      },
+      "pixelCheck": {
+        "coveredPixels": 0,
+        "pass": true,
+        "sourceMode": "skipped",
+        "sourcePass": true
+      }
+    },
+    {
+      "effective": {
+        "mode": "preserve",
+        "screenMode": "preserve",
+        "reason": "safe default: the whole screenshot is kept",
+        "cornerRadiusPx": 0,
+        "requestedCornerRadiusPx": 0,
+        "capped": false,
+        "cornerPixelsHidden": 0,
+        "percentHidden": 0
+      },
+      "alterations": {
+        "rotationDeg": 0,
+        "perspective": false,
+        "crop": false,
+        "covered": "no",
+        "opacity": 1,
+        "scale": 0.25,
+        "resampling": "downscaled"
+      },
+      "integrity": {
+        "fileExists": true,
+        "sha256Match": true
+      },
+      "pixelCheck": {
+        "coveredPixels": 0,
+        "pass": true,
+        "sourceMode": "skipped",
+        "sourcePass": true
+      }
+    },
+    {
+      "effective": {
+        "mode": "preserve",
+        "screenMode": "preserve",
+        "reason": "safe default: the whole screenshot is kept",
+        "cornerRadiusPx": 0,
+        "requestedCornerRadiusPx": 0,
+        "capped": false,
+        "cornerPixelsHidden": 0,
+        "percentHidden": 0
+      },
+      "alterations": {
+        "rotationDeg": 0,
+        "perspective": false,
+        "crop": false,
+        "covered": "no",
+        "opacity": 1,
+        "scale": 0.25,
+        "resampling": "downscaled"
+      },
+      "integrity": {
+        "fileExists": true,
+        "sha256Match": true
+      },
+      "pixelCheck": {
+        "coveredPixels": 0,
+        "pass": true,
+        "sourceMode": "skipped",
+        "sourcePass": true
+      }
+    }
+  ]
+}

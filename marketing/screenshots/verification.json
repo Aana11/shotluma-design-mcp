@@ -1,0 +1,498 @@
+{
+  "engine": {
+    "name": "shotluma-design-mcp",
+    "version": "0.5.0"
+  },
+  "assets": [
+    {
+      "name": "minimal",
+      "width": 1080,
+      "height": 1350,
+      "source": [
+        {
+          "file": "focus-today.png",
+          "sha256": "cd99079cd61358203e4bbcf5b1139c1b71e1da318ef4062dda1846d026a90b41"
+        }
+      ],
+      "screens": [
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.29,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "gradient",
+      "width": 1080,
+      "height": 1350,
+      "source": [
+        {
+          "file": "focus-timer.png",
+          "sha256": "bb3c50bf6961bc7326b584319be30a15f047ada47b0ba14e72faa19ce2e2e78c"
+        }
+      ],
+      "screens": [
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.27,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "multi-device",
+      "width": 1440,
+      "height": 900,
+      "source": [
+        {
+          "file": "analytics-desktop.png",
+          "sha256": "93bfadd39816849a549c54960cce6846923fc8499b6827d89d300ea9118a85e8"
+        },
+        {
+          "file": "analytics-mobile.png",
+          "sha256": "8598f9f30331b6d248e6ac4b1222ff5861a9d9d72553c1626fccde854d5b5800"
+        }
+      ],
+      "screens": [
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.38,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        },
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.18,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "editorial",
+      "width": 1080,
+      "height": 1350,
+      "source": [
+        {
+          "file": "reader-library.png",
+          "sha256": "e6e23dd59347af5aa47d43ea41db493b444ba354b29913aa83b08f890035018a"
+        },
+        {
+          "file": "reader-article.png",
+          "sha256": "f4572a91212734a15d677bf0fdef5e2357394d174a1660b7774dad5a69f12537"
+        }
+      ],
+      "screens": [
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.31,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        },
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.18,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "floating",
+      "width": 1080,
+      "height": 1350,
+      "source": [
+        {
+          "file": "focus-plan.png",
+          "sha256": "77f7aef85caa2ecdf67d8b635efc3ae90b85b4cdb9c8dc5cc28e98b5d7d84fae"
+        },
+        {
+          "file": "focus-today.png",
+          "sha256": "cd99079cd61358203e4bbcf5b1139c1b71e1da318ef4062dda1846d026a90b41"
+        }
+      ],
+      "screens": [
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": -8,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.21,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        },
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 8,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.22,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "layered",
+      "width": 1080,
+      "height": 1350,
+      "source": [
+        {
+          "file": "finance-overview.png",
+          "sha256": "c9f20ffb374ccf2596a6dbea97c3ae44d29852ee2052a7c8f6e6a23849d1a17b"
+        },
+        {
+          "file": "finance-cards.png",
+          "sha256": "70b745d3f04f53fcd12c32dc837f31d08b133d86ac974716551b2c4f5b4f4bf7"
+        }
+      ],
+      "screens": [
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.26,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        },
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.19,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "name": "social-preview",
+      "width": 1280,
+      "height": 640,
+      "source": [
+        {
+          "file": "focus-today.png",
+          "sha256": "cd99079cd61358203e4bbcf5b1139c1b71e1da318ef4062dda1846d026a90b41"
+        },
+        {
+          "file": "focus-timer.png",
+          "sha256": "bb3c50bf6961bc7326b584319be30a15f047ada47b0ba14e72faa19ce2e2e78c"
+        }
+      ],
+      "screens": [
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.16,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        },
+        {
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.12,
+            "resampling": "downscaled"
+          },
+          "integrity": {
+            "fileExists": true,
+            "sha256Match": true
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        }
+      ],
+      "warnings": []
+    }
+  ]
+}
