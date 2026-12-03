@@ -1,6 +1,6 @@
 # Asset licenses and provenance
 
-Visual assets in this repository were created by this project and are released under the repository's [MIT License](LICENSE), **except the README images rendered from 番迹 (Fanji) screenshots listed below**, which are not MIT-licensed. No third-party device mockup, icon set or font file is redistributed. The npm package includes only the fictional catalog thumbnails as design examples.
+The table records the source and terms of the repository's visual assets. No third-party device mockup, icon set or font file is redistributed. The npm package includes only the fictional catalog thumbnails as design examples.
 
 | Files | Origin | License |
 |---|---|---|
@@ -13,12 +13,13 @@ Visual assets in this repository were created by this project and are released u
 | `src/style/thumbnails/*.jpg` | This project renders the catalog with `scripts/build-style-thumbnails.ts` and `examples/run-device-layouts.ts --catalog` from the fictional notes-app test fixtures. Included in the package as `dist/catalog`. | MIT |
 | `docs/media/workflow/*.jpg` | This project renders the workflow and multi-device demos with `examples/run-interactive-workflow.ts` and `examples/run-device-layouts.ts` from the same fictional test fixtures. Includes a screenshot of the local Studio UI. | MIT |
 | `marketing/screenshots/*.png`, `docs/media/launch/*` | Project-authored ShotLuma renders, unchanged fictional Focus Flow screenshot, and a live localhost Studio recording from `scripts/build-launch-media.mjs`. Inputs are the MIT demo screens and test fixtures listed above. | MIT |
+| `docs/media/readme/*` | ShotLuma compositions from the repository's fictional Focus Flow, Analytics and Example Notes fixtures. The three campaign backdrops were generated with OpenAI ImageGen and used as separate background assets. [Verification](docs/media/readme/verification.json). | MIT for the repository fixtures and project-authored composition, to the extent applicable. |
 | `docs/site/icon.svg` | Existing ShotLuma Design plugin icon, copied as the site favicon. | MIT |
-| `docs/media/hero.jpg`, `docs/media/gallery/*` | Rendered by this engine from 番迹 app screenshots (designs, copy and layout by this project) | **Not MIT.** See [below](#fanji-readme-images) |
+| `docs/media/hero.jpg`, `docs/media/social-preview.png`, `docs/media/gallery/*` | Rendered by this engine from 番迹 app screenshots (designs, copy and layout by this project) | **Not MIT.** See [below](#fanji-readme-images) |
 
 ## Fanji README images
 
-The images in `docs/media/` (`hero.jpg`, `social-preview.png`, `gallery/*`) were rendered by this engine from screenshots of the 番迹 app, which its developer (this repository's maintainer) provided as README material. **The screenshots themselves are not in the repository**, and neither are the editable projects that contain copies of them. They are kept locally in the git-ignored `examples/gallery/sources/fanji/`. These images are **not** licensed under MIT:
+The archived images in `docs/media/` (`hero.jpg`, `social-preview.png`, `gallery/*`) were rendered by this engine from screenshots of the 番迹 app, which its developer (this repository's maintainer) provided as README material. **The screenshots themselves are not in the repository**, and neither are the editable projects that contain copies of them. They are kept locally in the git-ignored `examples/gallery/sources/fanji/`. These images are **not** licensed under MIT:
 
 - The 番迹 app UI shown in them: © the 番迹 developer, used here with permission. Do not reuse it outside this repository's documentation.
 - Anime key visuals, posters, cover art and character artwork visible inside the app screenshots belong to their respective rights holders. They appear only as incidental content of the app UI; no rights to them are granted.

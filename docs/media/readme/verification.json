@@ -1,0 +1,274 @@
+{
+  "engine": "0.5.0",
+  "backgroundSource": "ImageGen background artwork only. Imported screenshots use original repository fixtures.",
+  "scenes": [
+    {
+      "id": "terracotta-stage",
+      "width": 1680,
+      "height": 945,
+      "sources": [
+        {
+          "file": "focus-plan.png",
+          "sha256": "77f7aef85caa2ecdf67d8b635efc3ae90b85b4cdb9c8dc5cc28e98b5d7d84fae"
+        },
+        {
+          "file": "focus-stats.png",
+          "sha256": "b59df2f0b9181ae7423e331d217108080cb9532f78a46d46adae7edcf53fab70"
+        },
+        {
+          "file": "focus-today.png",
+          "sha256": "cd99079cd61358203e4bbcf5b1139c1b71e1da318ef4062dda1846d026a90b41"
+        }
+      ],
+      "screens": [
+        {
+          "assetName": "focus-plan.png",
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.15,
+            "resampling": "downscaled"
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        },
+        {
+          "assetName": "focus-stats.png",
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.15,
+            "resampling": "downscaled"
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        },
+        {
+          "assetName": "focus-today.png",
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.22,
+            "resampling": "downscaled"
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        }
+      ],
+      "warnings": [
+        {
+          "code": "EMPTY_ZONE",
+          "message": "About 26% of the canvas height is an uninterrupted empty band. Scale up the hero element, move it, or use the zone for copy."
+        }
+      ]
+    },
+    {
+      "id": "mint-atelier",
+      "width": 1260,
+      "height": 945,
+      "sources": [
+        {
+          "file": "focus-timer.png",
+          "sha256": "bb3c50bf6961bc7326b584319be30a15f047ada47b0ba14e72faa19ce2e2e78c"
+        },
+        {
+          "file": "focus-today.png",
+          "sha256": "cd99079cd61358203e4bbcf5b1139c1b71e1da318ef4062dda1846d026a90b41"
+        }
+      ],
+      "screens": [
+        {
+          "assetName": "focus-today.png",
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.15,
+            "resampling": "downscaled"
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        },
+        {
+          "assetName": "focus-timer.png",
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.2,
+            "resampling": "downscaled"
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        }
+      ],
+      "warnings": []
+    },
+    {
+      "id": "cobalt-fold",
+      "width": 1260,
+      "height": 945,
+      "sources": [
+        {
+          "file": "analytics-desktop.png",
+          "sha256": "93bfadd39816849a549c54960cce6846923fc8499b6827d89d300ea9118a85e8"
+        },
+        {
+          "file": "analytics-mobile.png",
+          "sha256": "8598f9f30331b6d248e6ac4b1222ff5861a9d9d72553c1626fccde854d5b5800"
+        }
+      ],
+      "screens": [
+        {
+          "assetName": "analytics-desktop.png",
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.32,
+            "resampling": "downscaled"
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        },
+        {
+          "assetName": "analytics-mobile.png",
+          "effective": {
+            "mode": "preserve",
+            "screenMode": "preserve",
+            "reason": "layer-level choice by ai",
+            "cornerRadiusPx": 0,
+            "requestedCornerRadiusPx": 0,
+            "capped": false,
+            "cornerPixelsHidden": 0,
+            "percentHidden": 0
+          },
+          "alterations": {
+            "rotationDeg": 0,
+            "perspective": false,
+            "crop": false,
+            "covered": "no",
+            "opacity": 1,
+            "scale": 0.19,
+            "resampling": "downscaled"
+          },
+          "pixelCheck": {
+            "coveredPixels": 0,
+            "pass": true,
+            "sourceMode": "skipped",
+            "sourcePass": true
+          }
+        }
+      ],
+      "warnings": []
+    }
+  ],
+  "nativeProof": {
+    "fixture": "tests/fixtures/phone-notes.png",
+    "width": 1080,
+    "height": 2340,
+    "comparedPixels": 2527200,
+    "differingPixels": 0,
+    "sourceSha256": "671a388fbc9acb4f7a75ab0c99a483322bb24124c6d2c416b0850faee36bb663",
+    "visibleProof": "source-proof.webp"
+  }
+}

@@ -14,11 +14,13 @@
 [![CI](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml)
 [![ShotLuma Design 的 Glama 评分](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp)
 
-[English](README.md) · [官网](https://aana11.github.io/shotluma-design-mcp/zh/) · [让 AI 帮你安装](INSTALL.md) · [案例库](https://aana11.github.io/shotluma-design-mcp/zh/#gallery) · [兼容性](docs/COMPATIBILITY.md) · [参考文档](docs/REFERENCE.md)
+[English](README.md) · [官网](https://aana11.github.io/shotluma-design-mcp/zh/) · [让 AI 帮你安装](INSTALL.md) · [案例库](#案例库) · [兼容性](docs/COMPATIBILITY.md) · [参考文档](docs/REFERENCE.md)
 
-<img src="docs/media/launch/social-preview.png" alt="使用两个原始应用界面的 ShotLuma Design 发布宣传图" width="100%">
+<img src="docs/media/readme/terracotta-stage.webp" alt="焦糖色立体舞台与三个错落摆放的 Focus Flow 界面" width="100%">
 
-<sub>ShotLuma 使用虚构应用 Focus Flow 的原始截图导出。<a href="marketing/screenshots/README.md">六种构图与完整尺寸 PNG</a> · <a href="https://aana11.github.io/shotluma-design-mcp/zh/#studio">观看 23 秒 Studio 实录</a></sub>
+<sub>ShotLuma 使用原创 Focus Flow 演示截图合成并导出。<a href="https://aana11.github.io/shotluma-design-mcp/zh/#studio">观看 23 秒 Studio 实录</a></sub>
+
+<a href="https://mcprush.com/to/shotluma-design-mcp?ref=badge"><img src="https://mcprush.com/badge/shotluma-design-mcp/card.svg" width="285" height="150" alt="MCPRush 上的 ShotLuma Design MCP 卡片"></a>
 
 </div>
 
@@ -80,11 +82,16 @@ ShotLuma 保证什么、不声称什么：
 
 - **字节不变**：导入时逐字节复制，并用 SHA-256 校验。
 - **没有东西盖在截图上**：导出前把每张截图单独渲染，与最终成品逐像素比对。只要有一个不透明像素不同（哪怕只是阴影落在截图上），就拒绝导出。
-- **1:1 放置**：按原始尺寸放置时，导出像素与原图**完全相同**（下图测试中 369,600 个像素差异为 0）。
+- **1:1 放置**：按原始尺寸放置时，导出像素与原图**完全相同**（下图测试中 2,527,200 个像素差异为 0）。
 - **缩放或圆角**：截图缩小时会被*重新采样*，和任何看图软件一样。这不是像素完全一致，ShotLuma 也不会这样声称。真实设备圆角会裁掉四角的像素，并且只在你允许时使用。
 - **旋转、透视、裁切、遮挡**：默认全部拒绝，除非你明确允许；你的授权原话会记录在项目里。
 
-<img src="docs/media/gallery/zoom-compare.jpg" alt="原始截图局部、差异为零的 1:1 导出、重新采样但未重绘的缩放导出" width="100%">
+<details>
+<summary>查看原图与 1:1 导出对照</summary>
+
+![虚构笔记应用的原始截图、1:1 导出和等比例缩放导出](docs/media/readme/source-proof.webp)
+
+</details>
 
 ## 0.4 新功能
 
@@ -100,29 +107,13 @@ ShotLuma 保证什么、不声称什么：
 
 ## 案例库
 
-用同一组 App 截图、由引擎实际生成的八组不同风格设计。每组都列出生成提示词和验证结果。番迹截图仅作为 README 展示素材，不随仓库分发。[打开案例库 →](examples/gallery/README.md)
+首图用弧形布景和高低错落的手机拉开景深。下面两组用不同的设备组合，展示阶梯展台与悬浮构图。场景背景由 ImageGen 生成，屏幕、边框和排版由 ShotLuma 合成，屏幕内容直接来自可公开使用的虚构演示应用截图。
 
-<table>
-<tr>
-<td width="33%"><img src="docs/media/gallery/01-minimal.jpg" alt="极简应用商店首图"><br><b>极简</b> · 应用商店首图</td>
-<td width="33%"><img src="docs/media/gallery/02-dark-premium.jpg" alt="暗色高级年鉴页"><br><b>暗色高级</b> · 真实设备圆角屏幕</td>
-<td width="33%"><img src="docs/media/gallery/06-playful.jpg" alt="倾斜手机的活泼快拍"><br><b>活力创意</b> · 经授权倾斜的竖版快拍</td>
-</tr>
-<tr>
-<td><img src="docs/media/gallery/03-gradient.jpg" alt="渐变社交帖子"><br><b>渐变</b> · 1080×1350 帖子</td>
-<td><img src="docs/media/gallery/04-editorial.jpg" alt="编辑排版资讯图"><br><b>编辑排版</b> · 原始矩形展示</td>
-<td><img src="docs/media/gallery/proof-1to1.jpg" alt="1:1 证明"><br><b>1:1 证明</b> · 像素完全一致的导出</td>
-</tr>
-<tr>
-<td colspan="3"><img src="docs/media/gallery/05-bento.jpg" alt="Bento 功能概览横幅"><br><b>Bento 便当格</b> · 1920×1080 功能概览横幅</td>
-</tr>
-<tr>
-<td colspan="3"><img src="docs/media/gallery/08-feature-launch.jpg" alt="带标注和 1:1 放大镜的新功能横幅"><br><b>新功能发布</b> · 屏幕旁的功能标注与 1:1 放大镜</td>
-</tr>
-<tr>
-<td colspan="3"><img src="docs/media/gallery/07-app-store-collection.jpg" alt="五页应用商店系列"><br><b>应用商店套图</b> · 五页，同一套视觉系统</td>
-</tr>
-</table>
+| 浅绿阶梯展台 | 靛蓝悬浮场景 |
+|---|---|
+| [![两台手机在亮色阶梯展台前错落摆放](docs/media/readme/mint-atelier.webp)](docs/media/readme/mint-atelier.webp) | [![笔记本电脑和悬浮手机映衬于深蓝色弧面](docs/media/readme/cobalt-fold.webp)](docs/media/readme/cobalt-fold.webp) |
+
+[画面与像素验证记录](docs/media/readme/verification.json) · [更多实际导出的作品](marketing/screenshots/README.md)
 
 ## 支持的 AI 框架
 
@@ -203,7 +194,7 @@ npx -y shotluma-design-mcp@0.5.0 setup
 
 > 打开上周的项目，把第 3 页的标题改一下，重新导出。
 
-更多提示词以及每个案例背后的原始提示词见[案例库](examples/gallery/README.md)。
+更多公开作品见[宣传图示例](marketing/screenshots/README.md)。
 
 ## 更新、隐私与常见问题
 
@@ -243,6 +234,6 @@ npm run gallery        # 用引擎重新生成案例库
 
 ## 许可证与致谢
 
-MIT，见 [LICENSE](LICENSE)。由番迹截图渲染的 README 展示图片**不**适用 MIT，见 [ASSET_LICENSES.md](ASSET_LICENSES.md#fanji-readme-images)。
+项目采用 [MIT 许可证](LICENSE)。媒体来源及使用条款见[素材说明](ASSET_LICENSES.md)。
 
 ShotLuma Design 是 [Shotluma](https://github.com/realZachi/shotluma)（MIT）的独立衍生项目，不是 Shotluma 官方产品。上游署名见 [NOTICE](NOTICE)；打包依赖的许可证随 npm 包附带于 `dist/THIRD_PARTY_LICENSES.txt`。

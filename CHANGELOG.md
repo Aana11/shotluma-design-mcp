@@ -7,6 +7,7 @@ The release workflow publishes the section matching the tag as the GitHub Releas
 
 ## [Unreleased]
 
+- Add the MCPRush card and replace the bilingual README cover, gallery and fidelity comparison with renders from public demo screenshots.
 - Link the verified Glama listing from both README editions.
 - Add a bilingual product site, six verified launch layouts, a Studio recording and a quicker manual Codex setup path.
 - Document distribution channels and provide a private growth snapshot command.

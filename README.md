@@ -14,11 +14,13 @@ Create App Store images, device mockups and launch graphics without redrawing yo
 [![CI](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Aana11/shotluma-design-mcp/actions/workflows/ci.yml)
 [![ShotLuma Design score on Glama](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp/badges/score.svg)](https://glama.ai/mcp/servers/Aana11/shotluma-design-mcp)
 
-[中文说明](README.zh-CN.md) · [Website](https://aana11.github.io/shotluma-design-mcp/) · [Install with AI](INSTALL.md) · [Gallery](https://aana11.github.io/shotluma-design-mcp/#gallery) · [Compatibility](docs/COMPATIBILITY.md) · [Reference](docs/REFERENCE.md)
+[中文说明](README.zh-CN.md) · [Website](https://aana11.github.io/shotluma-design-mcp/) · [Install with AI](INSTALL.md) · [Gallery](#gallery) · [Compatibility](docs/COMPATIBILITY.md) · [Reference](docs/REFERENCE.md)
 
-<img src="docs/media/launch/social-preview.png" alt="ShotLuma Design launch artwork with two original app screens" width="100%">
+<img src="docs/media/readme/terracotta-stage.webp" alt="Terracotta stage with three Focus Flow screens arranged at different heights and sizes" width="100%">
 
-<sub>ShotLuma export using fictional Focus Flow screenshots. <a href="marketing/screenshots/README.md">Six layouts and full-size PNGs</a> · <a href="https://aana11.github.io/shotluma-design-mcp/#studio">Watch the 23-second Studio recording</a></sub>
+<sub>Composed and exported in ShotLuma with original Focus Flow demo screenshots. <a href="https://aana11.github.io/shotluma-design-mcp/#studio">Watch the 23-second Studio recording</a></sub>
+
+<a href="https://mcprush.com/to/shotluma-design-mcp?ref=badge"><img src="https://mcprush.com/badge/shotluma-design-mcp/card.svg" width="285" height="150" alt="ShotLuma Design MCP card on MCPRush"></a>
 
 </div>
 
@@ -80,11 +82,16 @@ What ShotLuma guarantees, and what it does not claim:
 
 - **Bytes:** imported files are copied byte-for-byte and verified by SHA-256.
 - **Nothing painted over:** before export, each screenshot is rendered alone and compared pixel by pixel with the final image. If any opaque pixel differs (another layer, even a shadow, on top of it), the export is refused.
-- **1:1 placement:** at native size the exported pixels are **identical** to the source (0 of 369,600 pixels differ in the test below).
+- **1:1 placement:** at native size the exported pixels are **identical** to the source (0 of 2,527,200 pixels differ in the test below).
 - **Scaled or rounded:** when a screenshot is scaled down it is *resampled*, the same as in any image viewer. That is not pixel-identical and ShotLuma does not claim it is. Rounded device corners cut the corner pixels, and only when you allow it.
 - **Rotation, perspective, cropping and covering** are refused unless you explicitly allow them, and your permission is recorded in the project.
 
-<img src="docs/media/gallery/zoom-compare.jpg" alt="Detail of the original screenshot, a 1:1 export with zero differing pixels, and a scaled export that is resampled but not redrawn" width="100%">
+<details>
+<summary>See the original and the 1:1 export</summary>
+
+![Original fictional notes screen, its pixel-identical export, and a scaled export](docs/media/readme/source-proof.webp)
+
+</details>
 
 ## New in 0.4
 
@@ -100,29 +107,13 @@ Built from fictional MIT demo apps with no permissions granted; every screenshot
 
 ## Gallery
 
-Eight designs made with the engine from the same app screenshots, each in a different style. Every case lists its prompt and verification results. The 番迹 screenshots are used here as README material only and are not distributed. [Open the gallery →](examples/gallery/README.md)
+The cover uses a curved stage and three phones at different heights and scales. The two pieces below use different device combinations to explore stepped platforms and floating composition. ImageGen supplied the backdrops. ShotLuma composed the screenshots, frames, and typography using original, redistributable captures from fictional demo apps.
 
-<table>
-<tr>
-<td width="33%"><img src="docs/media/gallery/01-minimal.jpg" alt="Minimal App Store hero"><br><b>Minimal</b> · App Store hero</td>
-<td width="33%"><img src="docs/media/gallery/02-dark-premium.jpg" alt="Dark premium awards page"><br><b>Dark Premium</b> · rounded real-device screen</td>
-<td width="33%"><img src="docs/media/gallery/06-playful.jpg" alt="Playful story with a tilted phone"><br><b>Playful</b> · story, tilted with permission</td>
-</tr>
-<tr>
-<td><img src="docs/media/gallery/03-gradient.jpg" alt="Gradient social post"><br><b>Gradient</b> · 1080×1350 post</td>
-<td><img src="docs/media/gallery/04-editorial.jpg" alt="Editorial news feature"><br><b>Editorial</b> · original rectangle</td>
-<td><img src="docs/media/gallery/proof-1to1.jpg" alt="1:1 proof"><br><b>1:1 proof</b> · pixel-identical export</td>
-</tr>
-<tr>
-<td colspan="3"><img src="docs/media/gallery/05-bento.jpg" alt="Bento overview banner"><br><b>Bento</b> · 1920×1080 overview banner</td>
-</tr>
-<tr>
-<td colspan="3"><img src="docs/media/gallery/08-feature-launch.jpg" alt="Feature launch banner with callouts and a 1:1 magnifier"><br><b>Feature Launch</b> · callouts beside the screen and a 1:1 magnifier</td>
-</tr>
-<tr>
-<td colspan="3"><img src="docs/media/gallery/07-app-store-collection.jpg" alt="Five-page App Store series"><br><b>App Store Collection</b> · five pages, one visual system</td>
-</tr>
-</table>
+| Mint steps | Cobalt fold |
+|---|---|
+| [![Two phones at different heights above a bright ceramic stair](docs/media/readme/mint-atelier.webp)](docs/media/readme/mint-atelier.webp) | [![A laptop and suspended phone against a sculptural cobalt backdrop](docs/media/readme/cobalt-fold.webp)](docs/media/readme/cobalt-fold.webp) |
+
+[Render and fidelity evidence](docs/media/readme/verification.json) · [More ShotLuma exports](marketing/screenshots/README.md)
 
 ## Works with
 
@@ -203,7 +194,7 @@ npx -y shotluma-design-mcp@0.5.0 setup
 
 > Open the project from last week, change the headline on page 3 and export again.
 
-More prompts, and the exact prompt behind each gallery case: [examples/gallery](examples/gallery/README.md).
+See the [launch assets](marketing/screenshots/README.md) for more public examples.
 
 ## Update, privacy and FAQ
 
@@ -243,6 +234,6 @@ npm run gallery        # rebuild the gallery with the engine
 
 ## License and credits
 
-MIT, see [LICENSE](LICENSE). The README images rendered from 番迹 screenshots are **not** MIT: see [ASSET_LICENSES.md](ASSET_LICENSES.md#fanji-readme-images).
+The project uses the [MIT License](LICENSE). See [asset provenance and terms](ASSET_LICENSES.md) for media details.
 
 ShotLuma Design is an independent derivative of [Shotluma](https://github.com/realZachi/shotluma) (MIT) and is not an official Shotluma product. Upstream attribution is in [NOTICE](NOTICE). Bundled dependency licenses ship in the npm package as `dist/THIRD_PARTY_LICENSES.txt`.
